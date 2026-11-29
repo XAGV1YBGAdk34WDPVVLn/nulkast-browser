@@ -7,7 +7,12 @@ INSTALL_DIR="${1:-$HOME/.local/share/nulkast-browser}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "=== NulKast Browser (Linux x64 Provisioner) ==="
-mkdir -p "$INSTALL_DIR/nulkast-assets" "$INSTALL_DIR/bin" "$HOME/.local/bin"
+mkdir -p "$INSTALL_DIR/nulkast-assets" "$INSTALL_DIR/bin" "$INSTALL_DIR/profile" "$HOME/.local/bin"
+
+# Pre-seed Local State so Cromite uses system/LAN DNS instead of failing on hardcoded strict DoH (doh.opendns.com)
+if [ ! -f "$INSTALL_DIR/profile/Local State" ]; then
+  printf '{"dns_over_https":{"mode":"off","templates":""}}\n' > "$INSTALL_DIR/profile/Local State"
+fi
 
 for f in nulkast-filters.txt nulkast-shield.user.js nulkast-default-config.json nulkast_managed_policy.json; do
   if [ -f "$SCRIPT_DIR/$f" ]; then

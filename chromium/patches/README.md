@@ -7,6 +7,6 @@ To stay current with Chromium security fixes without introducing C++ memory-safe
 2. `0002-nulkast-urlloader-surrogate-hook.patch` — Calls `nk_evaluate_request()` inside Chromium's network `URLLoader` to return synthetic `200 OK` local surrogates and strip tracking query parameters with 0 outbound packets.
 3. `0003-nulkast-document-start-injector.patch` — Injects the active per-site NulKast `DocumentStart` defuser & leak-radar scriptlet into matching frames.
 4. `0004-nulkast-webui-hub.patch` — Registers the single internal WebUI host **`chrome://nulkast`** serving `webui/` (Hub -> `/config`, `/analytics`, `/surrogates`, and any future pluggable view in `webui/views/registry.js`).
-5. `0005-nulkast-defaults-and-bloat-strip.patch` — Applies zero-sync, zero-prefetch, and RAM-saver defaults while keeping standard Google web sessions (`accounts.google.com`, Drive, Photos, Gmail, YouTube) intact.
+5. `0005-nulkast-defaults-and-bloat-strip.patch` — Applies zero-sync, zero-prefetch, and RAM-saver defaults, overrides `prefs::kDnsOverHttpsMode` to `"off"` (removing Cromite's hardcoded `doh.opendns.com` lock across Windows 11, Linux & Android), and keeps standard Google web sessions (`accounts.google.com`, Drive, Photos, Gmail, YouTube) intact.
 
 > **Security Rule:** Never patch V8, Blink memory internals, Skia, WebGPU, or Chromium Sandbox boundaries.
