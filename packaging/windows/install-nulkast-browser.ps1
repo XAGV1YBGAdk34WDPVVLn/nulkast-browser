@@ -51,6 +51,9 @@ $ChromeExe = Get-ChildItem -Path "$InstallDir\bin" -Filter "chrome.exe" -Recurse
 if (-not $ChromeExe) {
     throw "chrome.exe not found under $InstallDir\bin"
 }
+# Ensure Windows AppContainer / LPAC Network Service Sandbox has Read+Execute ACLs
+# (Prevents network_service_failed_launch -> ERR_NAME_NOT_RESOLVED on portable ZIP installs)
+& icacls.exe "$InstallDir" /grant "*S-1-15-2-1:(OI)(CI)RX" /T /Q | Out-Null
 $ChromePath = $ChromeExe.FullName
 $ProfileDir = Join-Path $InstallDir "profile"
 $HubUrl = "file:///" + ((Join-Path $InstallDir "webui\nulkast-hub.html") -replace "\\", "/")
