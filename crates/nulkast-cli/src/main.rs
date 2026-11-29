@@ -141,9 +141,32 @@ fn cmd_package_all(out_root: &PathBuf) -> std::io::Result<()> {
         }
     }
 
+    // Bundle zero-CDN chrome://nulkast Hub WebUI into each platform package
+    let webui_src = PathBuf::from("webui");
+    if webui_src.exists() {
+        for target in ["windows", "linux", "android"] {
+            copy_dir_recursive(&webui_src, &out_root.join(target).join("webui"))?;
+        }
+    }
+
     println!(
         "[ok] Staged Windows 11, Linux & Android bundles in {}",
         out_root.display()
     );
+    Ok(())
+}
+
+fn copy_dir_recursive(src: &PathBuf, dst: &PathBuf) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let target = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
     Ok(())
 }
