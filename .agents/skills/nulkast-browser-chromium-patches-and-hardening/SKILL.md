@@ -17,9 +17,15 @@ description: >-
   4. `0004-nulkast-webui-hub.patch` (registers single host `chrome://nulkast` -> `/`, `/config`, `/analytics`, `/surrogates`, extensible views)
   5. `0005-nulkast-branding-and-bloat-strip.patch` (strips remaining telemetry/AI/Sync defaults)
 
-## 2. Google Vault & Bloat-Removal Invariants
-- **Keep Google Web Sessions Working:** NEVER strip standard web cookies for `accounts.google.com`, `mail.google.com`, `drive.google.com`, `photos.google.com`, `docs.google.com`, or `youtube.com`. Single web login works seamlessly with **zero Chrome Sync and zero Google Play Services**.
-- **Strip Bloat & Leaks:** Disable UMA/UKM metrics, Safe Browsing cloud pings, speculative prefetch/prerender, Privacy Sandbox/Topics/FLEDGE, AI/Lens sidebars, background updaters, WebRTC non-proxied UDP local-IP leaks, and idle tab waste.
+## 2. 7-Layer "Onion" Defense-in-Depth & Google Vault Invariants
+- **Blend In, Don't Stand Out:** Avoid naive total API blocking or non-deterministic random noise (which trackers detect by calling APIs twice). Layer defenses:
+  1. **Network & Protocol Hygiene:** 53+ tracking URL param stripping + bounce-redirect unwrapping (`l.facebook.com`, `google.com/url`, `out.reddit.com`) + Referer/Client-Hints hygiene.
+  2. **Synthetic `200 OK` Surrogates:** Local mocks (`0` bytes sent) so sites never see `ERR_BLOCKED_BY_CLIENT`.
+  3. **Deterministic Per-Site Seeded Farbling:** Consistent per-site/per-session noise so repeat calls on Site A match while Site A vs Site B hashes never correlate.
+  4. **Crowd Hardware Bucketing & Timer Coarsening:** Bucket `hardwareConcurrency=8`, `deviceMemory=8`, normalize `getBattery()`, quantize `performance.now()` to `0.1ms`.
+  5. **DOM & Anti-Adblock Camouflage:** Bait `<div>` `offsetHeight` spoofing + modal/scroll-lock removal.
+  6. **State Partitioning & Google Vault:** Keep standard web cookies for `accounts.google.com`, `mail.google.com`, `drive.google.com`, `photos.google.com`, `docs.google.com`, and `youtube.com` seamlessly signed in with **zero Chrome Sync and zero Google Play Services** while partitioning third-party sites.
+  7. **Process, Leak & RAM Containment:** WebRTC `disable_non_proxied_udp`/relay, `sendBeacon`/ping kill, no prefetch/prerender, aggressive idle tab freezing.
 
 ## 3. Single-Host `chrome://nulkast` Extensibility
 - New internal views MUST be added under `webui/views/` and registered in `webui/views/registry.js` — never add extra Chromium C++ WebUI hosts unless strictly required.

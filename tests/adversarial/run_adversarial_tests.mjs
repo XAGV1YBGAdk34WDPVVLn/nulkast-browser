@@ -82,7 +82,13 @@ function createMockWindow(hostname, preloadedOverrides = null) {
       querySelectorAll: () => [modalEl]
     },
     addEventListener: () => {},
+    performance: {
+      now: () => 123.456789
+    },
     navigator: {
+      hardwareConcurrency: 24,
+      deviceMemory: 32,
+      getBattery: async () => ({ charging: false, level: 0.37 }),
       sendBeacon: () => {
         outboundBeaconCalls += 1;
         return true;
@@ -149,9 +155,22 @@ async function runTests() {
   assert.equal(beaconRes, true, 'Blocked beacon must return true so page logic never throws');
   assert.equal(win._metrics().outboundBeaconCalls, 0, 'Telemetry beacon must not transmit');
 
-  // 1f. Canvas fingerprinting & WebRTC local-IP leak caught
+  // 1f. Onion Layers 3, 4 & 7: Deterministic Farbling, Crowd Hardware Bucketing, Timer Coarsening & WebRTC
   const canvas = new win.HTMLCanvasElement();
-  canvas.toDataURL();
+  const fp1 = canvas.toDataURL();
+  const fp2 = canvas.toDataURL();
+  assert.equal(fp1, fp2, 'Deterministic per-site farbling must return identical output on repeat calls to the same site');
+
+  const otherSite = createMockWindow('another-tracker.example');
+  const otherFp = new otherSite.HTMLCanvasElement().toDataURL();
+  assert.notEqual(fp1, otherFp, 'Different sites must receive different farbled canvas hashes so they cannot correlate you');
+
+  assert.equal(win.navigator.hardwareConcurrency, 8, 'CPU cores must be crowd-bucketed to 8');
+  assert.equal(win.navigator.deviceMemory, 8, 'Device memory must be crowd-bucketed to 8');
+  const batt = await win.navigator.getBattery();
+  assert.equal(batt.level, 1.0, 'Battery API must return standard plugged-in crowd profile');
+  assert.equal(win.performance.now(), 123.4, 'performance.now() must be coarsened to 0.1ms steps');
+
   new win.RTCPeerConnection({});
   assert.equal(win._metrics().capturedRtcConfig.iceTransportPolicy, 'relay', 'WebRTC must enforce relay policy');
 

@@ -3,6 +3,7 @@ import { VIEW_REGISTRY } from './views/registry.js';
 const DEFAULT_CONFIG = {
   shield_enabled: true,
   strip_tracking_params: true,
+  unwrap_tracking_redirects: true,
   block_beacons_and_pings: true,
   fake_ads_enabled: true,
   fake_fetch_canaries: true,
@@ -11,6 +12,9 @@ const DEFAULT_CONFIG = {
   leak_guard_enabled: true,
   block_webrtc_local_ip: true,
   fingerprint_noise_enabled: true,
+  farble_per_site_seed: true,
+  bucket_hardware_profile: true,
+  coarsen_perf_timers: true,
   sanitize_referer_and_hints: true,
   google_vault_enabled: true,
   perf_optimizer_enabled: true,

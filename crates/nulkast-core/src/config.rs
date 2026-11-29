@@ -7,9 +7,10 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ModuleConfig {
-    /// Module 1: Network Ad & Tracker Shield + URL param scrubbing
+    /// Module 1: Network Ad & Tracker Shield + URL param scrubbing + redirect unwrapping
     pub shield_enabled: bool,
     pub strip_tracking_params: bool,
+    pub unwrap_tracking_redirects: bool,
     pub block_beacons_and_pings: bool,
 
     /// Module 2: Toggleable Fake-Ad & Anti-Adblock Engine
@@ -18,10 +19,13 @@ pub struct ModuleConfig {
     pub spoof_bait_elements: bool,
     pub kill_adblock_overlays: bool,
 
-    /// Module 3: Leak & Fingerprint Guard
+    /// Module 3: Leak & Fingerprint Guard (Layered Onion Defense — Blend In, Don't Stand Out)
     pub leak_guard_enabled: bool,
     pub block_webrtc_local_ip: bool,
     pub fingerprint_noise_enabled: bool,
+    pub farble_per_site_seed: bool,
+    pub bucket_hardware_profile: bool,
+    pub coarsen_perf_timers: bool,
     pub sanitize_referer_and_hints: bool,
 
     /// Module 4: Site Profiles & Google Vault (single web login for Drive/Photos/Gmail/YouTube, zero Chrome Sync)
@@ -67,6 +71,7 @@ pub struct EffectiveSitePolicy {
     pub compat_mode: bool,
     pub shield_enabled: bool,
     pub strip_tracking_params: bool,
+    pub unwrap_tracking_redirects: bool,
     pub block_beacons_and_pings: bool,
     pub fake_ads_enabled: bool,
     pub fake_fetch_canaries: bool,
@@ -75,6 +80,9 @@ pub struct EffectiveSitePolicy {
     pub leak_guard_enabled: bool,
     pub block_webrtc_local_ip: bool,
     pub fingerprint_noise_enabled: bool,
+    pub farble_per_site_seed: bool,
+    pub bucket_hardware_profile: bool,
+    pub coarsen_perf_timers: bool,
     pub sanitize_referer_and_hints: bool,
     pub analytics_logging_enabled: bool,
 }
@@ -106,6 +114,7 @@ impl Default for ModuleConfig {
         Self {
             shield_enabled: true,
             strip_tracking_params: true,
+            unwrap_tracking_redirects: true,
             block_beacons_and_pings: true,
 
             fake_ads_enabled: true,
@@ -116,6 +125,9 @@ impl Default for ModuleConfig {
             leak_guard_enabled: true,
             block_webrtc_local_ip: true,
             fingerprint_noise_enabled: true,
+            farble_per_site_seed: true,
+            bucket_hardware_profile: true,
+            coarsen_perf_timers: true,
             sanitize_referer_and_hints: true,
 
             google_vault_enabled: true,
@@ -162,6 +174,7 @@ impl ModuleConfig {
                 compat_mode: true,
                 shield_enabled: false,
                 strip_tracking_params: false,
+                unwrap_tracking_redirects: false,
                 block_beacons_and_pings: false,
                 fake_ads_enabled: false,
                 fake_fetch_canaries: false,
@@ -170,6 +183,9 @@ impl ModuleConfig {
                 leak_guard_enabled: false,
                 block_webrtc_local_ip: self.block_webrtc_local_ip,
                 fingerprint_noise_enabled: false,
+                farble_per_site_seed: false,
+                bucket_hardware_profile: false,
+                coarsen_perf_timers: false,
                 sanitize_referer_and_hints: false,
                 analytics_logging_enabled: self.analytics_logging_enabled,
             };
@@ -198,6 +214,7 @@ impl ModuleConfig {
             compat_mode: false,
             shield_enabled: shield,
             strip_tracking_params: shield && self.strip_tracking_params,
+            unwrap_tracking_redirects: shield && self.unwrap_tracking_redirects,
             block_beacons_and_pings: shield && self.block_beacons_and_pings,
             fake_ads_enabled: fake_ads,
             fake_fetch_canaries: fake_ads
@@ -218,6 +235,9 @@ impl ModuleConfig {
                 && override_match
                     .and_then(|o| o.fingerprint_noise_enabled)
                     .unwrap_or(fp_default),
+            farble_per_site_seed: leak_guard && !is_google && self.farble_per_site_seed,
+            bucket_hardware_profile: leak_guard && self.bucket_hardware_profile,
+            coarsen_perf_timers: leak_guard && self.coarsen_perf_timers,
             sanitize_referer_and_hints: leak_guard && self.sanitize_referer_and_hints,
             analytics_logging_enabled: self.analytics_logging_enabled,
         }

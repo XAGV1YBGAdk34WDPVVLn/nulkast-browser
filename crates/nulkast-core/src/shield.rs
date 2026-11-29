@@ -300,6 +300,30 @@ impl ShieldEngine {
                 }
             }
 
+            // 2.5. Tracking-Redirect / Bounce-Link Unwrapping (Layer 1 Onion Defense)
+            if policy.unwrap_tracking_redirects {
+                if let Some((unwrapped, wrapper_host)) = self.unwrap_redirect_url(&ctx.url) {
+                    let final_url = if policy.strip_tracking_params {
+                        self.scrub_url(&unwrapped)
+                            .map(|(c, _)| c)
+                            .unwrap_or(unwrapped)
+                    } else {
+                        unwrapped
+                    };
+                    return ShieldDecision {
+                        action: DecisionAction::AllowCleanedUrl,
+                        rule_id: Some(format!("shield:redirect-unwrap:{wrapper_host}")),
+                        cleaned_url: Some(final_url),
+                        surrogate_id: None,
+                        surrogate_mime: None,
+                        surrogate_body: None,
+                        reason_what: format!("Bounce-tracking redirect wrapper via {wrapper_host}"),
+                        reason_how: "Unwrapped destination URL directly & stripped tracking params (bypassed redirect tracker)".to_string(),
+                        reason_why: "Platforms wrap outbound links through click-redirectors (l.facebook.com, google.com/url, out.reddit.com) to log every external site you visit.".to_string(),
+                    };
+                }
+            }
+
             // 3. URL Tracking Parameter Scrubbing
             if policy.strip_tracking_params {
                 if let Some((cleaned, removed)) = self.scrub_url(&ctx.url) {
@@ -335,6 +359,32 @@ impl ShieldEngine {
             reason_how: "Allowed".to_string(),
             reason_why: "No tracker, ad, or leak pattern matched".to_string(),
         }
+    }
+
+    /// Unwraps known click/bounce tracking redirect URLs (e.g. l.facebook.com/l.php?u=..., google.com/url?q=...).
+    pub fn unwrap_redirect_url(&self, url: &str) -> Option<(String, String)> {
+        let host = extract_host(url)?;
+        let target_param = match host.as_str() {
+            "l.facebook.com" | "lm.facebook.com" | "l.instagram.com" => "u",
+            "www.google.com" | "google.com" if url.contains("/url?") => "q",
+            "out.reddit.com" => "url",
+            "t.umblr.com" => "z",
+            _ => return None,
+        };
+        let q_idx = url.find('?')?;
+        let query = &url[q_idx + 1..].split('#').next()?;
+        for pair in query.split('&') {
+            let mut kv = pair.splitn(2, '=');
+            let k = kv.next().unwrap_or("");
+            let v = kv.next().unwrap_or("");
+            if k == target_param && !v.is_empty() {
+                let decoded = percent_decode(v);
+                if decoded.starts_with("https://") || decoded.starts_with("http://") {
+                    return Some((decoded, host));
+                }
+            }
+        }
+        None
     }
 
     /// Remove tracking query parameters from `url`. Returns `Some((cleaned_url, removed_keys))` if modified.
@@ -391,6 +441,37 @@ impl ShieldEngine {
             }
         }
         false
+    }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
     }
 }
 
@@ -475,6 +556,25 @@ mod tests {
         assert_eq!(
             d.cleaned_url.as_deref(),
             Some("https://shop.example.com/item?id=42#reviews")
+        );
+    }
+
+    #[test]
+    fn unwraps_bounce_redirect_and_scrubs_destination() {
+        let engine = ShieldEngine::new();
+        let cfg = ModuleConfig::default();
+        let d = engine.evaluate(
+            &RequestContext {
+                url: "https://l.facebook.com/l.php?u=https%3A%2F%2Farticle.example%2Fstory%3Fid%3D7%26fbclid%3Dxyz999&h=AT123".into(),
+                page_host: "facebook.com".into(),
+                resource_type: "document".into(),
+            },
+            &cfg,
+        );
+        assert_eq!(d.action, DecisionAction::AllowCleanedUrl);
+        assert_eq!(
+            d.cleaned_url.as_deref(),
+            Some("https://article.example/story?id=7")
         );
     }
 

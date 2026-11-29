@@ -1,6 +1,7 @@
 const MODULE_TOGGLES = [
   { key: 'shield_enabled', label: '1. Ad & Tracker Shield', desc: 'Block programmatic ad exchanges, third-party trackers, and session-replay scripts.' },
   { key: 'strip_tracking_params', label: '   Strip Tracking URL Params (53+)', desc: 'Remove fbclid, gclid, utm_*, si, and attribution IDs before navigation.' },
+  { key: 'unwrap_tracking_redirects', label: '   Unwrap Bounce-Tracking Redirects', desc: 'Bypass l.facebook.com, google.com/url, and out.reddit.com click-wrappers directly to the clean destination.' },
   { key: 'block_beacons_and_pings', label: '   Block Invisible Beacons & Pings', desc: 'Drop navigator.sendBeacon() and <a ping> background exit trackers.' },
   { key: 'fake_ads_enabled', label: '2. Fake-Ad & Anti-Adblock Engine', desc: 'Master switch for synthetic 200 OK surrogates and anti-adblock deflection.' },
   { key: 'fake_fetch_canaries', label: '   Fake fetch()/XHR Ad Canaries', desc: 'Resolve ad-network probe requests locally with 200 OK (0 bytes sent).' },
@@ -8,7 +9,10 @@ const MODULE_TOGGLES = [
   { key: 'kill_adblock_overlays', label: '   Kill Adblock Overlays & Scroll Locks', desc: 'Strip blocking modals and unlock overflow:hidden / blur traps.' },
   { key: 'leak_guard_enabled', label: '3. Leak & Fingerprint Guard', desc: 'Master switch for WebRTC local-IP blocking, Client Hints hygiene, and Canvas/WebGL noise.' },
   { key: 'block_webrtc_local_ip', label: '   Block WebRTC Local LAN IP Leak', desc: 'Prevent sites from discovering private LAN IPs through WebRTC ICE candidates.' },
-  { key: 'fingerprint_noise_enabled', label: '   Fingerprint Detection & Noise', desc: 'Detect and log Canvas/WebGL/Audio fingerprinting probes.' },
+  { key: 'fingerprint_noise_enabled', label: '   Fingerprint Detection & Guard', desc: 'Detect and log Canvas/WebGL/Audio fingerprinting probes.' },
+  { key: 'farble_per_site_seed', label: '   Deterministic Per-Site Farbling (Blend In)', desc: 'Fuzzes fingerprints consistently per site so spoofer checks pass while cross-site hashes never match.' },
+  { key: 'bucket_hardware_profile', label: '   Crowd-Bucket Hardware & Battery API', desc: 'Reports common crowd values (8 cores, 8 GB RAM, plugged-in battery) instead of your unique hardware.' },
+  { key: 'coarsen_perf_timers', label: '   Coarsen High-Precision Timers (0.1ms)', desc: 'Quantizes performance.now() to defeat timing side-channels and CPU-speed fingerprinting.' },
   { key: 'google_vault_enabled', label: '4. Google Vault (Drive/Photos/Gmail)', desc: 'Keep single Google web login working across Gmail, Drive, Photos & YouTube with zero Chrome Sync.' },
   { key: 'perf_optimizer_enabled', label: '5. RAM, CPU & Bloat Optimizer', desc: 'Disable speculative prefetch/prerender, block autoplay, and aggressively freeze idle tabs.' },
   { key: 'analytics_logging_enabled', label: 'Local X-Ray Analytics Logging', desc: 'Record plain-English what/how/why events inside your local browser profile.' }
