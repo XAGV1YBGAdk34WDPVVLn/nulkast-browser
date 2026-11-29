@@ -53,7 +53,7 @@ if (-not $ChromeExe) {
 }
 $ChromePath = $ChromeExe.FullName
 $ProfileDir = Join-Path $InstallDir "profile"
-$HubUrl = "file:///" + ((Join-Path $InstallDir "webui\index.html") -replace "\\", "/")
+$HubUrl = "file:///" + ((Join-Path $InstallDir "webui\nulkast-hub.html") -replace "\\", "/")
 
 $HardenedArgs = @(
     "--user-data-dir=`"$ProfileDir`"",

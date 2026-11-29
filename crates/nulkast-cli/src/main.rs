@@ -142,10 +142,15 @@ fn cmd_package_all(out_root: &PathBuf) -> std::io::Result<()> {
     }
 
     // Bundle zero-CDN chrome://nulkast Hub WebUI into each platform package
+    // Also generate a zero-CORS single-file `nulkast-hub.html` so it opens cleanly via file://
+    // in signed Cromite builds without needing any localhost HTTP server.
     let webui_src = PathBuf::from("webui");
     if webui_src.exists() {
+        let single_html = build_single_file_hub_html(&webui_src)?;
         for target in ["windows", "linux", "android"] {
-            copy_dir_recursive(&webui_src, &out_root.join(target).join("webui"))?;
+            let webui_dst = out_root.join(target).join("webui");
+            copy_dir_recursive(&webui_src, &webui_dst)?;
+            fs::write(webui_dst.join("nulkast-hub.html"), &single_html)?;
         }
     }
 
@@ -154,6 +159,70 @@ fn cmd_package_all(out_root: &PathBuf) -> std::io::Result<()> {
         out_root.display()
     );
     Ok(())
+}
+
+fn build_single_file_hub_html(webui_dir: &PathBuf) -> std::io::Result<String> {
+    let css = fs::read_to_string(webui_dir.join("styles.css"))?;
+    let hub_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/hub.js"))?);
+    let config_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/config.js"))?);
+    let analytics_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/analytics.js"))?);
+    let surrogates_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/surrogates.js"))?);
+    let app_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("app.js"))?);
+
+    Ok(format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NulKast Browser Hub (chrome://nulkast preview)</title>
+  <style>{css}</style>
+</head>
+<body>
+  <header class="nk-topbar">
+    <div class="nk-brand">
+      <span class="nk-logo">NK</span>
+      <div>
+        <h1>NulKast Browser Hub</h1>
+        <p class="nk-sub">Modular Privacy, Fake-Ad &amp; Performance Hub · 100% Local Profile (Zero Server)</p>
+      </div>
+    </div>
+    <nav id="nk-nav" class="nk-nav" aria-label="NulKast views"></nav>
+  </header>
+
+  <main id="nk-view-root" class="nk-main"></main>
+
+  <footer class="nk-footer">
+    <span>NulKast Browser · Zero Telemetry · Zero Cloud Sync · Google Vault Compatible</span>
+    <span id="nk-transport-badge" class="nk-badge"></span>
+  </footer>
+
+  <script>
+(function() {{
+  'use strict';
+  {hub_js}
+  {config_js}
+  {analytics_js}
+  {surrogates_js}
+  const VIEW_REGISTRY = [hubView, configView, analyticsView, surrogatesView];
+  {app_js}
+}})();
+  </script>
+</body>
+</html>
+"#
+    ))
+}
+
+fn strip_es_module_syntax(src: &str) -> String {
+    src.lines()
+        .filter(|line| !line.trim_start().starts_with("import "))
+        .map(|line| {
+            line.replace("export const ", "const ")
+                .replace("export function ", "function ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn copy_dir_recursive(src: &PathBuf, dst: &PathBuf) -> std::io::Result<()> {
