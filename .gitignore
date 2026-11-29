@@ -8,5 +8,6 @@ __pycache__/
 .DS_Store
 chromium/src/
 chromium/depot_tools/
+chromium/work/
 .agents/hooks.json
 

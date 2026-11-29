@@ -1,0 +1,81 @@
+name: NulKast Browser CI & Phase 3 Release Factory
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      build_chromium:
+        description: "Trigger full Phase 3 custom Chromium binary compile (heavy cloud build)"
+        type: boolean
+        default: false
+      target:
+        description: "Target platform for Phase 3 binary build"
+        type: choice
+        default: android-arm64
+        options:
+          - android-arm64
+          - linux-x64
+          - win-x64
+
+jobs:
+  qa-and-rust-core:
+    name: Docker QA, Rust Core, C FFI & Adversarial Lab
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker Factory Image
+        run: make docker-build
+
+      - name: Run Full Docker QA Suite (Rust, FFI, Adversarial Lab, Packaging)
+        run: make qa
+
+      - name: Verify Upstream Cromite Security Tag & Phase 3 Dry-Run
+        run: |
+          make sync-upstream
+          docker compose run --rm -e DRY_RUN=1 builder bash chromium/scripts/build_chromium.sh
+
+      - name: Upload Staged Standalone Bundles (Win11, Linux, Android, FFI)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nulkast-browser-staged-bundles
+          path: dist/
+
+  phase3-chromium-compile:
+    name: Phase 3 Custom Chromium Binary (${{ inputs.target }})
+    needs: qa-and-rust-core
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_chromium == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free Runner Disk Space for Chromium Checkout
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Build Phase 3 Chromium Docker Image
+        run: docker build -f chromium/Dockerfile.chromium -t nulkast-chromium-builder:latest .
+
+      - name: Compile Custom NulKast Browser (${{ inputs.target }})
+        run: |
+          docker run --rm \
+            -e TARGET="${{ inputs.target }}" \
+            -e NINJA_JOBS=4 \
+            -v "${{ github.workspace }}:/workspace" \
+            nulkast-chromium-builder:latest \
+            bash chromium/scripts/build_chromium.sh
+
+      - name: Upload Built Browser Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nulkast-browser-${{ inputs.target }}
+          path: |
+            chromium/work/chromium/src/out/NulKast-*/apks/*.apk
+            chromium/work/chromium/src/out/NulKast-*/chrome
+            chromium/work/chromium/src/out/NulKast-*/chrome.exe
+          if-no-files-found: warn

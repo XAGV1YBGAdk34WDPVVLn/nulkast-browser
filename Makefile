@@ -1,5 +1,5 @@
 # NulKast Browser — 100% Dockerized Build, Test, QA & Packaging Makefile
-.PHONY: help docker-build build ffi test lab-test test-android package-standalone sync-upstream qa audit clean
+.PHONY: help docker-build build ffi test lab-test test-android package-standalone sync-upstream phase3-dry-run qa audit clean
 
 COMPOSE := docker compose run --rm builder
 
@@ -39,6 +39,9 @@ package-standalone:
 
 sync-upstream:
 	$(COMPOSE) python3 chromium/scripts/sync_upstream.py --check
+
+phase3-dry-run:
+	$(COMPOSE) bash -c "DRY_RUN=1 TARGET=android-arm64 bash chromium/scripts/build_chromium.sh"
 
 qa: build ffi test lab-test package-standalone
 	@echo "=== ALL NULKAST BROWSER DOCKER QA GATES PASSED ==="
