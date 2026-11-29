@@ -1,0 +1,9 @@
+# Linux x64 Release GN Arguments
+import("//nulkast/args-common.gn")
+
+target_os = "linux"
+target_cpu = "x64"
+is_component_build = false
+use_thin_lto = false
+chrome_pgo_phase = 0
+use_sysroot = true

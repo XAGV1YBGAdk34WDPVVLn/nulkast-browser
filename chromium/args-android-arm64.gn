@@ -1,0 +1,10 @@
+# Android arm64-v8a Release GN Arguments (Zero Google Play Services)
+import("//nulkast/args-common.gn")
+
+target_os = "android"
+target_cpu = "arm64"
+android_channel = "stable"
+is_component_build = false
+use_thin_lto = false
+chrome_pgo_phase = 0
+enable_gms_core = false

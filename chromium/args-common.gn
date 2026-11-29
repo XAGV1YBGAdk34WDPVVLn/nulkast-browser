@@ -1,0 +1,32 @@
+# NulKast Browser — Shared Zero-Bloat Chromium/Cromite GN Arguments
+# Strips telemetry, Google API keys, RLZ, Safe Browsing cloud pings, Sync, and unused bloat.
+
+is_debug = false
+is_official_build = true
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+
+# Zero telemetry / zero Google cloud hooks
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""
+enable_reporting = false
+enable_rlz = false
+safe_browsing_mode = 0
+enable_remoting = false
+enable_hangout_services_extension = false
+enable_mdns = false
+enable_service_discovery = false
+enable_google_now = false
+use_official_google_api_keys = false
+
+# Lean media & performance
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+enable_widevine = false
+enable_nacl = false
+enable_vr = false
+enable_arcore = false
+enable_cardboard = false
+enable_openxr = false

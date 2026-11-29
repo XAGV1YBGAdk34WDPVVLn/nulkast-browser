@@ -1,0 +1,10 @@
+[package]
+name = "nulkast-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Dockerized CLI for compiling NulKast Browser filter lists, UserScripts, policies, and standalone bundles"
+
+[dependencies]
+nulkast-core = { path = "../nulkast-core" }
+serde_json.workspace = true

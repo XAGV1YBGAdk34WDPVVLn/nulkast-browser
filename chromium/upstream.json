@@ -1,0 +1,11 @@
+{
+  "upstream_repo": "uazo/cromite",
+  "channel": "stable",
+  "targets": [
+    "win64",
+    "linux64",
+    "android-arm64"
+  ],
+  "patch_delta_max": 5,
+  "notes": "Run `make sync-upstream` inside Docker to query the latest signed Cromite security release and verify patchset compatibility."
+}

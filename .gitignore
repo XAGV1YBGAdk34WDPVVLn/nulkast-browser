@@ -1,0 +1,12 @@
+target/
+dist/
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+*.pyc
+.DS_Store
+chromium/src/
+chromium/depot_tools/
+.agents/hooks.json
+

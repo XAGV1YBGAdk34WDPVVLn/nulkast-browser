@@ -1,0 +1,13 @@
+[package]
+name = "nulkast-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Thin C ABI FFI bridge linking nulkast-core into Chromium/Cromite C++"
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+nulkast-core = { path = "../nulkast-core" }
+serde_json.workspace = true

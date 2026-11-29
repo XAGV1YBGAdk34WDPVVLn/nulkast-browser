@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0.0",
+  "updated_at": "2026-11-29T18:09:40.631541+00:00",
+  "allocation_policy": {
+    "web_microservices_range": [
+      8200,
+      8299
+    ],
+    "preferred_step": 5,
+    "frontend_dev_range": [
+      3000,
+      3999
+    ],
+    "forbidden_system_range": [
+      0,
+      1023
+    ],
+    "forbidden_ephemeral_range": [
+      49152,
+      65535
+    ]
+  },
+  "ports": [
+    {
+      "port": 8295,
+      "protocol": "tcp",
+      "project": "nulkast/nulkast-browser",
+      "service": "nulkast-browser-web",
+      "scope": "host_web",
+      "description": "NulKast Browser Modular Rust Core, Config & X-Ray Analytics Studio (Win11 + Linux + Android)",
+      "allocated_at": "2026-11-29T18:09:40.624238+00:00"
+    }
+  ]
+}

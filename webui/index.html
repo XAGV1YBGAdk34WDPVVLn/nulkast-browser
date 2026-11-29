@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none';" />
+  <title>chrome://nulkast — NulKast Browser Hub</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="nk-topbar">
+    <div class="nk-brand">
+      <span class="nk-logo">NK</span>
+      <div>
+        <h1>chrome://nulkast</h1>
+        <p class="nk-sub">Modular Privacy, Fake-Ad &amp; Performance Hub · 100% Local Profile</p>
+      </div>
+    </div>
+    <nav id="nk-nav" class="nk-nav" aria-label="NulKast views"></nav>
+  </header>
+
+  <main id="nk-view-root" class="nk-main"></main>
+
+  <footer class="nk-footer">
+    <span>NulKast Browser · Zero Telemetry · Zero Cloud Sync · Google Vault Compatible</span>
+    <span id="nk-transport-badge" class="nk-badge"></span>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

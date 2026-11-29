@@ -1,0 +1,153 @@
+:root {
+  --bg: #0b0f14;
+  --panel: #121922;
+  --panel-alt: #17212d;
+  --border: #243243;
+  --text: #e6edf3;
+  --muted: #8b9bb0;
+  --accent: #38bdf8;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --danger: #ef4444;
+  --radius: 10px;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.nk-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.nk-brand { display: flex; align-items: center; gap: 0.75rem; }
+.nk-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #0ea5e9, #22c55e);
+  color: #061018;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.nk-brand h1 { margin: 0; font-size: 1.15rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.nk-sub { margin: 0; font-size: 0.8rem; color: var(--muted); }
+
+.nk-nav { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.nk-nav button {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.45rem 0.85rem;
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.nk-nav button.active, .nk-nav button:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.nk-main { max-width: 1120px; margin: 1.5rem auto; padding: 0 1.25rem 3rem; }
+
+.nk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+.nk-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.1rem 1.2rem;
+}
+.nk-card h2, .nk-card h3 { margin-top: 0; margin-bottom: 0.45rem; }
+.nk-card p { margin-top: 0.25rem; color: var(--muted); font-size: 0.9rem; }
+.nk-card.clickable { cursor: pointer; transition: border-color 0.15s ease; }
+.nk-card.clickable:hover { border-color: var(--accent); }
+
+.nk-kpi { font-size: 1.8rem; font-weight: 800; color: var(--accent); margin: 0.2rem 0; }
+.nk-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.nk-row:last-child { border-bottom: none; }
+
+.nk-btn {
+  background: var(--panel-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0.45rem 0.8rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+.nk-btn.primary { background: var(--accent); color: #061018; border-color: var(--accent); }
+.nk-btn.danger { border-color: var(--danger); color: #fecaca; }
+
+.nk-input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+.nk-pill {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--accent);
+}
+.nk-pill.ok { background: rgba(34, 197, 94, 0.15); color: var(--ok); }
+.nk-pill.warn { background: rgba(245, 158, 11, 0.15); color: var(--warn); }
+
+.nk-event {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.nk-event-meta { display: flex; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem; font-size: 0.82rem; color: var(--muted); }
+.nk-event-line { margin: 0.25rem 0; font-size: 0.88rem; }
+.nk-event-line strong { color: var(--accent); }
+
+.nk-footer {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.9rem 1.5rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.8rem;
+  background: var(--panel);
+}
+.nk-badge { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ok); }

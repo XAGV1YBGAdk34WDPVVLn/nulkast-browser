@@ -1,0 +1,18 @@
+services:
+  builder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: nulkast-browser-factory:latest
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - nulkast_browser_cargo_cache:/usr/local/cargo/registry
+      - nulkast_browser_target_cache:/workspace/target
+    environment:
+      - RUST_BACKTRACE=1
+      - CARGO_TERM_COLOR=always
+
+volumes:
+  nulkast_browser_cargo_cache:
+  nulkast_browser_target_cache:
