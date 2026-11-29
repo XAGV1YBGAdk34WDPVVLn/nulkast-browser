@@ -1,18 +1,23 @@
 # NulKast Browser — Chromium GN Build Target for //chrome/browser/nulkast
-# Links memory-safe Rust core (libnulkast_ffi.a) + single-host chrome://nulkast WebUI.
+# Links memory-safe Rust core (libnulkast_ffi.a) + URLLoaderThrottle + single-host chrome://nulkast WebUI.
 
 source_set("nulkast") {
   sources = [
     "nulkast_bridge.cc",
     "nulkast_bridge.h",
+    "nulkast_hub_embedded.h",
     "nulkast_ui.cc",
     "nulkast_ui.h",
+    "nulkast_url_throttle.cc",
+    "nulkast_url_throttle.h",
   ]
 
   deps = [
     "//base",
     "//content/public/browser",
     "//net",
+    "//services/network/public/cpp",
+    "//third_party/blink/public/common:headers",
     "//url",
   ]
 

@@ -152,17 +152,25 @@ impl ModuleConfig {
             .to_ascii_lowercase()
     }
 
+    /// Zero-allocation check whether `host` belongs to a preserved Google Vault web app domain.
     pub fn is_google_vault_host(host: &str) -> bool {
         let norm = Self::normalize_host(host);
-        GOOGLE_VAULT_DOMAINS
-            .iter()
-            .any(|d| norm == *d || norm.ends_with(&format!(".{d}")))
+        Self::is_google_vault_host_normalized(&norm)
     }
 
-    /// Resolve effective policy for `host`, checking exact host match then parent domain match.
+    fn is_google_vault_host_normalized(norm: &str) -> bool {
+        GOOGLE_VAULT_DOMAINS.iter().any(|d| {
+            norm == *d
+                || (norm.len() > d.len()
+                    && norm.ends_with(d)
+                    && norm.as_bytes()[norm.len() - d.len() - 1] == b'.')
+        })
+    }
+
+    /// Resolve effective policy for `host`, checking exact host match then walking parent domains.
     pub fn resolve_for_host(&self, host: &str) -> EffectiveSitePolicy {
         let norm = Self::normalize_host(host);
-        let is_google = self.google_vault_enabled && Self::is_google_vault_host(&norm);
+        let is_google = self.google_vault_enabled && Self::is_google_vault_host_normalized(&norm);
 
         let override_match = self.find_override(&norm);
         let compat = override_match.map(|o| o.compat_mode).unwrap_or(false);
@@ -244,19 +252,21 @@ impl ModuleConfig {
     }
 
     fn find_override(&self, norm_host: &str) -> Option<&SiteOverride> {
-        if let Some(exact) = self.site_overrides.get(norm_host) {
-            return Some(exact);
+        if self.site_overrides.is_empty() {
+            return None;
         }
-        let mut parts = norm_host.split('.');
-        let _ = parts.next();
-        let remainder: Vec<&str> = parts.collect();
-        if remainder.len() >= 2 {
-            let parent = remainder.join(".");
-            if let Some(parent_ov) = self.site_overrides.get(&parent) {
-                return Some(parent_ov);
+        let mut slice = norm_host;
+        loop {
+            if let Some(ov) = self.site_overrides.get(slice) {
+                return Some(ov);
             }
+            let dot = slice.find('.')?;
+            let next = &slice[dot + 1..];
+            if !next.contains('.') {
+                return None;
+            }
+            slice = next;
         }
-        None
     }
 }
 
@@ -288,7 +298,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let p = cfg.resolve_for_host("login.fragile-bank.example");
+        let p = cfg.resolve_for_host("deep.login.fragile-bank.example");
         assert!(p.compat_mode);
         assert!(!p.shield_enabled);
         assert!(!p.fake_ads_enabled);

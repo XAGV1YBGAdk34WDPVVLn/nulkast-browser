@@ -1,5 +1,5 @@
 # NulKast Browser — 100% Dockerized Build, Test, QA & Packaging Makefile
-.PHONY: help docker-build build ffi test lab-test test-android package-standalone sync-upstream phase3-dry-run qa audit clean
+.PHONY: help docker-build build clippy ffi test lab-test test-android package-standalone sync-upstream phase3-dry-run qa audit clean
 
 COMPOSE := docker compose run --rm builder
 
@@ -22,6 +22,9 @@ docker-build:
 build:
 	$(COMPOSE) cargo build --release --workspace
 
+clippy:
+	$(COMPOSE) cargo clippy --workspace --all-targets -- -D warnings
+
 ffi:
 	$(COMPOSE) bash -c "mkdir -p dist/ffi && cbindgen --config crates/nulkast-ffi/cbindgen.toml --crate nulkast-ffi --output dist/ffi/nulkast_core.h && cargo build --release -p nulkast-ffi && cp target/release/libnulkast_ffi.a dist/ffi/"
 
@@ -43,7 +46,7 @@ sync-upstream:
 phase3-dry-run:
 	$(COMPOSE) bash -c "DRY_RUN=1 TARGET=android-arm64 bash chromium/scripts/build_chromium.sh"
 
-qa: build ffi test lab-test package-standalone
+qa: clippy build ffi test lab-test package-standalone phase3-dry-run
 	@echo "=== ALL NULKAST BROWSER DOCKER QA GATES PASSED ==="
 
 audit:

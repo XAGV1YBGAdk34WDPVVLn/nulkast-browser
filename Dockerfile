@@ -16,8 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zip \
     && rm -rf /var/lib/apt/lists/*
 
-# Install cbindgen for generating C FFI header (nulkast_core.h) for Chromium C++ integration
-RUN cargo install --locked cbindgen
+# Install clippy for strict lint QA & cbindgen for generating C FFI header (nulkast_core.h)
+RUN rustup component add clippy && cargo install --locked cbindgen
 
 WORKDIR /workspace
 

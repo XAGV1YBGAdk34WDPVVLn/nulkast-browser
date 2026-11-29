@@ -32,7 +32,7 @@ impl EventCategory {
         }
     }
 
-    pub fn from_str(s: &str) -> Self {
+    pub fn from_label(s: &str) -> Self {
         match s {
             "ad_blocked" => Self::AdBlocked,
             "tracker_blocked" => Self::TrackerBlocked,
@@ -234,7 +234,7 @@ impl AnalyticsStore {
                     id: r.get(0)?,
                     ts_ms: r.get(1)?,
                     page_host: r.get(2)?,
-                    category: EventCategory::from_str(&cat_s),
+                    category: EventCategory::from_label(&cat_s),
                     what: r.get(4)?,
                     how: r.get(5)?,
                     why: r.get(6)?,
@@ -259,10 +259,12 @@ mod tests {
     #[test]
     fn persists_config_and_ring_buffers_events() {
         let store = AnalyticsStore::open_in_memory().unwrap();
-        let mut cfg = ModuleConfig::default();
-        cfg.fake_ads_enabled = false;
+        let cfg = ModuleConfig {
+            fake_ads_enabled: false,
+            ..Default::default()
+        };
         store.save_config(&cfg).unwrap();
-        assert_eq!(store.load_config().unwrap().fake_ads_enabled, false);
+        assert!(!store.load_config().unwrap().fake_ads_enabled);
 
         for i in 0..5 {
             store

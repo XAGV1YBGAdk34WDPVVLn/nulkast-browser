@@ -29,24 +29,49 @@ export const analyticsView = {
     const feed = document.createElement('section');
     if (events.length === 0) {
       feed.className = 'nk-card';
-      feed.innerHTML = '<p>No intercepted events recorded yet. Browse a site with NulKast Shield enabled to see live plain-English explanations of trackers, anti-adblock probes, and fingerprint attempts.</p>';
+      const empty = document.createElement('p');
+      empty.textContent = 'No intercepted events recorded yet. Browse a site with NulKast Shield enabled to see live plain-English explanations of trackers, anti-adblock probes, and fingerprint attempts.';
+      feed.appendChild(empty);
       root.appendChild(feed);
       return;
     }
 
+    const addLine = (parent, label, value) => {
+      const line = document.createElement('div');
+      line.className = 'nk-event-line';
+      const strong = document.createElement('strong');
+      strong.textContent = label;
+      line.appendChild(strong);
+      line.appendChild(document.createTextNode(' ' + String(value || '')));
+      parent.appendChild(line);
+    };
+
+    // Strict DOM textContent rendering (100% immune to XSS from hostile site URLs/hostnames)
     for (const ev of events) {
       const card = document.createElement('div');
       card.className = 'nk-event';
-      const ts = new Date(ev.ts_ms || Date.now()).toLocaleTimeString();
-      card.innerHTML = `
-        <div class="nk-event-meta">
-          <span><strong>${ev.page_host || 'unknown-site'}</strong> · <span class="nk-pill ok">${ev.category}</span></span>
-          <span>${ts}</span>
-        </div>
-        <div class="nk-event-line"><strong>What the site tried:</strong> ${ev.what}</div>
-        <div class="nk-event-line"><strong>How NulKast handled it:</strong> ${ev.how}</div>
-        <div class="nk-event-line"><strong>Why sites do this:</strong> ${ev.why}</div>
-      `;
+
+      const meta = document.createElement('div');
+      meta.className = 'nk-event-meta';
+      const left = document.createElement('span');
+      const hostEl = document.createElement('strong');
+      hostEl.textContent = String(ev.page_host || 'unknown-site');
+      const pill = document.createElement('span');
+      pill.className = 'nk-pill ok';
+      pill.textContent = String(ev.category || 'event');
+      left.appendChild(hostEl);
+      left.appendChild(document.createTextNode(' · '));
+      left.appendChild(pill);
+
+      const right = document.createElement('span');
+      right.textContent = new Date(ev.ts_ms || Date.now()).toLocaleTimeString();
+      meta.appendChild(left);
+      meta.appendChild(right);
+      card.appendChild(meta);
+
+      addLine(card, 'What the site tried:', ev.what);
+      addLine(card, 'How NulKast handled it:', ev.how);
+      addLine(card, 'Why sites do this:', ev.why);
       feed.appendChild(card);
     }
     root.appendChild(feed);

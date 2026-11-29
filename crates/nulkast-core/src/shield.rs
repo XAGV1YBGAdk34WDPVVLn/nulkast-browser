@@ -428,12 +428,11 @@ impl ShieldEngine {
         Some((out, removed))
     }
 
-    fn matches_domain_set(&self, host: &str, set: &HashSet<String>) -> bool {
-        let norm = host.to_ascii_lowercase();
-        if set.contains(&norm) {
+    fn matches_domain_set(&self, lowercase_host: &str, set: &HashSet<String>) -> bool {
+        if set.contains(lowercase_host) {
             return true;
         }
-        let mut slice = norm.as_str();
+        let mut slice = lowercase_host;
         while let Some(dot) = slice.find('.') {
             slice = &slice[dot + 1..];
             if set.contains(slice) {

@@ -3,7 +3,7 @@ use nulkast_core::{
 };
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 
 fn main() {
@@ -69,7 +69,7 @@ fn arg_value(args: &[String], flag: &str) -> Option<String> {
         .and_then(|i| args.get(i + 1).cloned())
 }
 
-fn cmd_compile(out_dir: &PathBuf) -> std::io::Result<()> {
+fn cmd_compile(out_dir: &Path) -> std::io::Result<()> {
     fs::create_dir_all(out_dir)?;
     let cfg = ModuleConfig::default();
 
@@ -89,7 +89,7 @@ fn cmd_compile(out_dir: &PathBuf) -> std::io::Result<()> {
     Ok(())
 }
 
-fn cmd_package_all(out_root: &PathBuf) -> std::io::Result<()> {
+fn cmd_package_all(out_root: &Path) -> std::io::Result<()> {
     let standalone = out_root.join("standalone");
     cmd_compile(&standalone)?;
 
@@ -161,7 +161,7 @@ fn cmd_package_all(out_root: &PathBuf) -> std::io::Result<()> {
     Ok(())
 }
 
-fn build_single_file_hub_html(webui_dir: &PathBuf) -> std::io::Result<String> {
+fn build_single_file_hub_html(webui_dir: &Path) -> std::io::Result<String> {
     let css = fs::read_to_string(webui_dir.join("styles.css"))?;
     let hub_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/hub.js"))?);
     let config_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/config.js"))?);
@@ -225,7 +225,7 @@ fn strip_es_module_syntax(src: &str) -> String {
         .join("\n")
 }
 
-fn copy_dir_recursive(src: &PathBuf, dst: &PathBuf) -> std::io::Result<()> {
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;

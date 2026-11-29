@@ -78,10 +78,16 @@ export const configView = {
       for (const [host, ov] of entries) {
         const row = document.createElement('div');
         row.className = 'nk-row';
-        const modeLabel = ov.compat_mode
-          ? '<span class="nk-pill warn">Clean Compat Mode (All Off)</span>'
-          : '<span class="nk-pill">Custom Surgical Override</span>';
-        row.innerHTML = `<div><strong>${host}</strong> ${modeLabel}</div>`;
+        const left = document.createElement('div');
+        const hostEl = document.createElement('strong');
+        hostEl.textContent = host;
+        const badge = document.createElement('span');
+        badge.className = ov.compat_mode ? 'nk-pill warn' : 'nk-pill';
+        badge.textContent = ov.compat_mode ? 'Clean Compat Mode (All Off)' : 'Custom Surgical Override';
+        left.appendChild(hostEl);
+        left.appendChild(document.createTextNode(' '));
+        left.appendChild(badge);
+        row.appendChild(left);
         const del = document.createElement('button');
         del.className = 'nk-btn danger';
         del.textContent = 'Remove';
