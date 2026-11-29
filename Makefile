@@ -1,5 +1,5 @@
 # NulKast Browser — 100% Dockerized Build, Test, QA & Packaging Makefile
-.PHONY: help docker-build build ffi test lab-test package-standalone sync-upstream qa audit clean
+.PHONY: help docker-build build ffi test lab-test test-android package-standalone sync-upstream qa audit clean
 
 COMPOSE := docker compose run --rm builder
 
@@ -30,6 +30,9 @@ test:
 
 lab-test:
 	$(COMPOSE) bash -c "cargo run --release -p nulkast-cli -- compile --out dist/standalone && node tests/adversarial/run_adversarial_tests.mjs"
+
+test-android:
+	python3 tests/android/test_android_browser.py $(if $(DOCKER_ADB),--docker-adb $(DOCKER_ADB),)
 
 package-standalone:
 	$(COMPOSE) bash -c "cargo run --release -p nulkast-cli -- compile --out dist/standalone && cargo run --release -p nulkast-cli -- package-all --out dist"

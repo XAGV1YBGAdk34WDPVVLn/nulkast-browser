@@ -21,4 +21,5 @@ All checks run inside Docker (`docker compose run --rm builder`) with zero host 
    - Canvas / WebGL / Audio / WebRTC / `sendBeacon` leak radar detection
    - Per-site **OFF** toggle clean bypass verification
 5. **Cross-Platform Packaging (`make package-standalone`):** Stages distributable bundles for Windows 11, Linux, and Android.
-6. **Public Repo PII Gate:** Ensures zero personal usernames, local home paths, private IPs, or secrets exist in tracked files.
+6. **Android Hardware-in-the-Loop Harness (`tests/android/test_android_browser.py` / `make test-android`):** Verifies live USB-connected Android installs via ADB (package present, NulKast assets staged, `doh.opendns.com` reachability trap check, live `https://example.com` UIAutomator render check for `ERR_NAME_NOT_RESOLVED`, and live PSS RAM telemetry).
+7. **Public Repo PII Gate:** Ensures zero personal usernames, local home paths, private IPs, or secrets exist in tracked files.
