@@ -7,6 +7,7 @@
   "AutofillCreditCardEnabled": false,
   "AutofillAddressEnabled": false,
   "NetworkPredictionOptions": 2,
+  "DnsOverHttpsMode": "off",
   "DNSInterceptionChecksEnabled": false,
   "PrivacySandboxPromptEnabled": false,
   "PrivacySandboxSiteEnabledAdsEnabled": false,

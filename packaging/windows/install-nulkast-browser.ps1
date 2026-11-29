@@ -56,6 +56,13 @@ if (-not $ChromeExe) {
 & icacls.exe "$InstallDir" /grant "*S-1-15-2-1:(OI)(CI)RX" /T /Q | Out-Null
 $ChromePath = $ChromeExe.FullName
 $ProfileDir = Join-Path $InstallDir "profile"
+New-Item -ItemType Directory -Force -Path $ProfileDir | Out-Null
+
+# Pre-seed Local State so Cromite uses system/LAN DNS instead of failing on blocked hardcoded DoH (doh.opendns.com)
+$LocalStatePath = Join-Path $ProfileDir "Local State"
+if (-not (Test-Path $LocalStatePath)) {
+    '{"dns_over_https":{"mode":"off","templates":""}}' | Set-Content -Path $LocalStatePath -Encoding UTF8
+}
 $HubUrl = "file:///" + ((Join-Path $InstallDir "webui\nulkast-hub.html") -replace "\\", "/")
 
 $HardenedArgs = @(
