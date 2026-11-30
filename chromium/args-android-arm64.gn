@@ -7,5 +7,4 @@ android_channel = "stable"
 is_component_build = false
 use_thin_lto = false
 chrome_pgo_phase = 0
-enable_gms_core = false
 chrome_public_manifest_package = "io.nulkast.browser"

@@ -48,7 +48,7 @@ void NulKastURLLoaderThrottle::WillStartRequest(
   }
 
   const std::string host =
-      page_host_.empty() ? request->url.host() : page_host_;
+      page_host_.empty() ? std::string(request->url.host()) : page_host_;
   auto decision = EvaluateRequest(request->url.spec(), host,
                                   ResourceTypeToString(request->resource_type),
                                   config_json_);

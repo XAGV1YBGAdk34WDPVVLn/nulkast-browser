@@ -6,6 +6,7 @@ source_set("nulkast") {
     "nulkast_bridge.cc",
     "nulkast_bridge.h",
     "nulkast_hub_embedded.h",
+    "nulkast_sb_stubs.cc",
     "nulkast_ui.cc",
     "nulkast_ui.h",
     "nulkast_url_throttle.cc",
@@ -14,6 +15,7 @@ source_set("nulkast") {
 
   deps = [
     "//base",
+    "//components/safe_browsing:buildflags",
     "//content/public/browser",
     "//net",
     "//services/network/public/cpp",

@@ -23,7 +23,8 @@ std::optional<EvaluatedDecision> EvaluateRequest(
   std::string json_str(raw);
   nk_free_string(raw);
 
-  auto parsed = base::JSONReader::ReadDict(json_str);
+  auto parsed = base::JSONReader::ReadDict(
+      json_str, base::JSON_PARSE_CHROMIUM_EXTENSIONS);
   if (!parsed.has_value()) {
     return std::nullopt;
   }
