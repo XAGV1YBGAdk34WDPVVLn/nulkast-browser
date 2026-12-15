@@ -15,6 +15,7 @@ pub enum EventCategory {
     FingerprintGuard,
     DataLeakBlocked,
     UrlScrubbed,
+    CookieConsentHandled,
     PerfThrottle,
 }
 
@@ -28,6 +29,7 @@ impl EventCategory {
             Self::FingerprintGuard => "fingerprint_guard",
             Self::DataLeakBlocked => "data_leak_blocked",
             Self::UrlScrubbed => "url_scrubbed",
+            Self::CookieConsentHandled => "cookie_consent_handled",
             Self::PerfThrottle => "perf_throttle",
         }
     }
@@ -41,6 +43,7 @@ impl EventCategory {
             "fingerprint_guard" => Self::FingerprintGuard,
             "data_leak_blocked" => Self::DataLeakBlocked,
             "url_scrubbed" => Self::UrlScrubbed,
+            "cookie_consent_handled" => Self::CookieConsentHandled,
             _ => Self::PerfThrottle,
         }
     }
@@ -65,6 +68,7 @@ pub struct SiteStat {
     pub fake_ads_faked: u64,
     pub trackers_blocked: u64,
     pub leaks_stopped: u64,
+    pub cookies_handled: u64,
     pub est_bytes_saved: u64,
 }
 
@@ -170,16 +174,60 @@ impl AnalyticsStore {
         )?;
         let id = self.conn.last_insert_rowid();
 
-        // Bounded ring-buffer prune so profile DB stays tiny & SSD-friendly
-        if max_events > 0 {
-            self.conn.execute(
-                "DELETE FROM nk_events WHERE id NOT IN (
-                    SELECT id FROM nk_events ORDER BY id DESC LIMIT ?1
-                 )",
-                params![max_events as i64],
-            )?;
+        // Bounded ring-buffer prune using O(log N) primary-key OFFSET lookup.
+        // For large limits, batch pruning every 64 inserts to avoid write amplification.
+        if max_events > 0 && (max_events <= 64 || id % 64 == 0) {
+            self.prune_events(max_events)?;
         }
         Ok(id)
+    }
+
+    pub fn prune_events(&self, max_events: usize) -> SqlResult<usize> {
+        if max_events == 0 {
+            return Ok(0);
+        }
+        self.conn.execute(
+            "DELETE FROM nk_events WHERE id <= (
+                SELECT id FROM nk_events ORDER BY id DESC LIMIT 1 OFFSET ?1
+             )",
+            params![max_events as i64],
+        )
+    }
+
+    pub fn query_events(
+        &self,
+        host_filter: Option<&str>,
+        category_filter: Option<&str>,
+        limit: usize,
+    ) -> SqlResult<Vec<AnalyticsEvent>> {
+        let host_pat = host_filter
+            .map(|h| format!("%{}%", ModuleConfig::normalize_host(h)))
+            .unwrap_or_else(|| "%".to_string());
+        let cat_exact = category_filter.unwrap_or("");
+        let mut stmt = self.conn.prepare(
+            "SELECT id, ts_ms, page_host, category, what, how, why, est_bytes_saved
+             FROM nk_events
+             WHERE page_host LIKE ?1
+               AND (?2 = '' OR category = ?2)
+             ORDER BY id DESC
+             LIMIT ?3",
+        )?;
+        let rows = stmt
+            .query_map(params![host_pat, cat_exact, limit as i64], |r| {
+                let cat_s: String = r.get(3)?;
+                Ok(AnalyticsEvent {
+                    id: r.get(0)?,
+                    ts_ms: r.get(1)?,
+                    page_host: r.get(2)?,
+                    category: EventCategory::from_label(&cat_s),
+                    what: r.get(4)?,
+                    how: r.get(5)?,
+                    why: r.get(6)?,
+                    est_bytes_saved: r.get::<_, i64>(7)? as u64,
+                })
+            })?
+            .collect::<SqlResult<Vec<_>>>()?;
+        Ok(rows)
     }
 
     pub fn clear_events(&self) -> SqlResult<()> {
@@ -200,6 +248,7 @@ impl AnalyticsStore {
                     SUM(CASE WHEN category IN ('fake_ad_surrogate','anti_adblock_defused') THEN 1 ELSE 0 END) AS faked,
                     SUM(CASE WHEN category IN ('ad_blocked','tracker_blocked') THEN 1 ELSE 0 END) AS blocked,
                     SUM(CASE WHEN category IN ('fingerprint_guard','data_leak_blocked','url_scrubbed') THEN 1 ELSE 0 END) AS leaks,
+                    SUM(CASE WHEN category = 'cookie_consent_handled' THEN 1 ELSE 0 END) AS cookies,
                     COALESCE(SUM(est_bytes_saved), 0) AS saved
              FROM nk_events
              GROUP BY page_host
@@ -215,7 +264,8 @@ impl AnalyticsStore {
                     fake_ads_faked: r.get::<_, i64>(2)? as u64,
                     trackers_blocked: r.get::<_, i64>(3)? as u64,
                     leaks_stopped: r.get::<_, i64>(4)? as u64,
-                    est_bytes_saved: r.get::<_, i64>(5)? as u64,
+                    cookies_handled: r.get::<_, i64>(5)? as u64,
+                    est_bytes_saved: r.get::<_, i64>(6)? as u64,
                 })
             })?
             .collect::<SqlResult<Vec<_>>>()?;

@@ -26,8 +26,9 @@ foreach ($file in @("nulkast-filters.txt", "nulkast-shield.user.js", "nulkast-de
     }
 }
 $webuiSrc = Join-Path $ScriptDir "webui"
-if (Test-Path $webuiSrc) {
-    Copy-Item -Recurse -Force $webuiSrc "$InstallDir\webui"
+$webuiDst = Join-Path $InstallDir "webui"
+if ((Test-Path $webuiSrc) -and ($webuiSrc.TrimEnd('\') -ine $webuiDst.TrimEnd('\'))) {
+    Copy-Item -Recurse -Force $webuiSrc $webuiDst
 }
 
 # 2. Fetch latest signed Cromite Win64 security release from GitHub Releases
@@ -41,6 +42,15 @@ if (-not $SkipDownload) {
     $zipPath = Join-Path $InstallDir "cromite-win64.zip"
     Write-Host "      Downloading $($asset.name) ($($release.tag_name))..."
     Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath
+    if ($asset.digest -and $asset.digest -like "sha256:*") {
+        $expectedHash = ($asset.digest -split ":", 2)[1].ToLowerInvariant()
+        $actualHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actualHash -ne $expectedHash) {
+            Remove-Item -Force $zipPath
+            throw "SHA-256 verification failed for $($asset.name)! Expected=$expectedHash Actual=$actualHash"
+        }
+        Write-Host "      SHA-256 verified: $actualHash" -ForegroundColor Green
+    }
     Write-Host "[2/4] Extracting signed browser binaries..." -ForegroundColor Yellow
     Expand-Archive -Path $zipPath -DestinationPath "$InstallDir\bin" -Force
     Remove-Item -Force $zipPath
@@ -58,22 +68,33 @@ $ChromePath = $ChromeExe.FullName
 $ProfileDir = Join-Path $InstallDir "profile"
 New-Item -ItemType Directory -Force -Path $ProfileDir | Out-Null
 
-# Pre-seed Local State so Cromite uses system/LAN DNS instead of failing on blocked hardcoded DoH (doh.opendns.com)
+# Ensure Local State disables Cromite's hardcoded strict DoH (doh.opendns.com) even on existing profiles
 $LocalStatePath = Join-Path $ProfileDir "Local State"
-if (-not (Test-Path $LocalStatePath)) {
+if (Test-Path $LocalStatePath) {
+    try {
+        $ls = Get-Content -Path $LocalStatePath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $dohTemplates = if ($ls.dns_over_https) { [string]$ls.dns_over_https.templates } else { "" }
+        if (-not $ls.dns_over_https -or $dohTemplates -match "doh\.opendns\.com") {
+            $ls | Add-Member -NotePropertyName "dns_over_https" -NotePropertyValue ([PSCustomObject]@{ mode = "off"; templates = "" }) -Force
+            ($ls | ConvertTo-Json -Depth 16 -Compress) | Set-Content -Path $LocalStatePath -Encoding UTF8
+        }
+    } catch {
+        '{"dns_over_https":{"mode":"off","templates":""}}' | Set-Content -Path $LocalStatePath -Encoding UTF8
+    }
+} else {
     '{"dns_over_https":{"mode":"off","templates":""}}' | Set-Content -Path $LocalStatePath -Encoding UTF8
 }
-$HubUrl = "file:///" + ((Join-Path $InstallDir "webui\nulkast-hub.html") -replace "\\", "/")
+$WebUiDir = Join-Path $InstallDir "webui"
 
 $HardenedArgs = @(
     "--user-data-dir=`"$ProfileDir`"",
+    "--load-extension=`"$WebUiDir`"",
     "--disable-background-networking",
     "--disable-sync",
     "--disable-features=PrivacySandboxSettings4,InterestFeedContentSuggestions,OptimizationHints,MediaRouter",
     "--enable-features=HighEfficiencyModeAvailable,BatterySaverModeAvailable",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-    "--no-first-run",
-    "`"$HubUrl`""
+    "--no-first-run"
 ) -join " "
 
 # 3. Create hardened zero-bloat launcher script

@@ -5,10 +5,12 @@
 #include <utility>
 
 #include "base/base64.h"
+#include "base/time/time.h"
 #include "chrome/browser/nulkast/nulkast_bridge.h"
 #include "net/base/net_errors.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/mojom/fetch_api.mojom-shared.h"
+#include "third_party/blink/public/mojom/loader/resource_type.mojom-shared.h"
 #include "url/gurl.h"
 
 namespace nulkast {
@@ -16,19 +18,40 @@ namespace nulkast {
 namespace {
 
 std::string ResourceTypeToString(int resource_type) {
-  // Matches blink::mojom::ResourceType integer values without heavy header coupling
-  switch (resource_type) {
-    case 0:
+  switch (static_cast<blink::mojom::ResourceType>(resource_type)) {
+    case blink::mojom::ResourceType::kMainFrame:
+    case blink::mojom::ResourceType::kSubFrame:
       return "document";
-    case 3:
+    case blink::mojom::ResourceType::kScript:
       return "script";
-    case 11:
+    case blink::mojom::ResourceType::kPing:
       return "ping";
-    case 15:
+    case blink::mojom::ResourceType::kCspReport:
       return "csp_report";
+    case blink::mojom::ResourceType::kXhr:
+      return "xhr";
     default:
       return "other";
   }
+}
+
+std::string CategoryForDecision(const EvaluatedDecision& d) {
+  if (d.action == "redirect_surrogate") {
+    return "fake_ad_surrogate";
+  }
+  if (d.action == "allow_cleaned_url") {
+    return "url_scrubbed";
+  }
+  if (d.rule_id.rfind("anti-adblock:", 0) == 0) {
+    return "anti_adblock_defused";
+  }
+  if (d.rule_id.rfind("ad-network:", 0) == 0) {
+    return "ad_blocked";
+  }
+  if (d.rule_id == "shield:beacon-ping") {
+    return "data_leak_blocked";
+  }
+  return "tracker_blocked";
 }
 
 }  // namespace
@@ -49,12 +72,25 @@ void NulKastURLLoaderThrottle::WillStartRequest(
 
   const std::string host =
       page_host_.empty() ? std::string(request->url.host()) : page_host_;
-  auto decision = EvaluateRequest(request->url.spec(), host,
-                                  ResourceTypeToString(request->resource_type),
-                                  config_json_);
-  if (!decision.has_value()) {
+  const std::string rtype = ResourceTypeToString(request->resource_type);
+
+  // Use zero-allocation fast-path when using the live cached profile config
+  auto decision = config_json_.empty()
+                      ? EvaluateRequestFast(request->url.spec(), host, rtype)
+                      : EvaluateRequest(request->url.spec(), host, rtype,
+                                        config_json_);
+  if (!decision.has_value() || decision->action == "allow") {
     return;
   }
+
+  const int64_t now_ms =
+      base::Time::Now().InMillisecondsSinceUnixEpoch();
+  const uint64_t est_bytes =
+      decision->action == "block" ? 32768 : (decision->action == "redirect_surrogate" ? 24576 : 0);
+
+  RecordProfileEvent(now_ms, host, CategoryForDecision(*decision),
+                     decision->reason_what, decision->reason_how,
+                     decision->reason_why, est_bytes);
 
   if (decision->action == "block") {
     delegate_->CancelWithError(net::ERR_BLOCKED_BY_CLIENT, "NulKastShield");
@@ -71,7 +107,9 @@ void NulKastURLLoaderThrottle::WillStartRequest(
 
   if (decision->action == "redirect_surrogate" &&
       !decision->surrogate_body.empty()) {
-    // Serve synthetic 200 OK local surrogate directly via data: URL (0 bytes sent to network)
+    // Serve synthetic 200 OK local surrogate with 0 network bytes sent.
+    // Note: For strict script-src CSP pages without data:, the DocumentStart
+    // UserScript Module 2A/2B simultaneously provides in-page SDK stubs & fetch/XHR faking.
     const std::string mime = decision->surrogate_mime.empty()
                                  ? "application/javascript"
                                  : decision->surrogate_mime;

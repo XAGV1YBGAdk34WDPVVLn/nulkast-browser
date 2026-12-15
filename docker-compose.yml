@@ -4,6 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
     image: nulkast-browser-factory:latest
+    network_mode: bridge
     working_dir: /workspace
     volumes:
       - .:/workspace

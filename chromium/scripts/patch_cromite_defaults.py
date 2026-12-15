@@ -127,6 +127,27 @@ def stage_nulkast_overlay(repo_root: pathlib.Path, chromium_src: pathlib.Path) -
         '    "//chrome/browser/nulkast",\n',
     )
 
+    # Call-site 2b: Register NulKastURLLoaderThrottle in ChromeContentBrowserClient::CreateURLLoaderThrottles
+    cbc_cc = chromium_src / "chrome" / "browser" / "chrome_content_browser_client.cc"
+    wire_file_once(
+        cbc_cc,
+        "chrome/browser/nulkast/nulkast_url_throttle.h",
+        '#include "chrome/browser/chrome_content_browser_client.h"\n',
+        '#include "chrome/browser/nulkast/nulkast_bridge.h"\n'
+        '#include "chrome/browser/nulkast/nulkast_url_throttle.h"\n',
+    )
+    wire_file_once(
+        cbc_cc,
+        "nulkast::NulKastURLLoaderThrottle",
+        "  std::vector<std::unique_ptr<blink::URLLoaderThrottle>> result;\n",
+        "  if (browser_context) {\n"
+        "    nulkast::EnsureProfileOpen(\n"
+        "        browser_context->GetPath().AppendASCII(\"NulKastProfile.db\").AsUTF8Unsafe());\n"
+        "  }\n"
+        "  result.push_back(std::make_unique<nulkast::NulKastURLLoaderThrottle>(\n"
+        "      std::string(request.url.host())));\n",
+    )
+
     # Call-site 3: Neutralize hardcoded doh.opendns.com in stub_resolver_config_reader.cc
     stub_cc = chromium_src / "chrome" / "browser" / "net" / "stub_resolver_config_reader.cc"
     if stub_cc.exists():

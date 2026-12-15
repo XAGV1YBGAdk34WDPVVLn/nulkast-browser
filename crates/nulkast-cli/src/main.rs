@@ -161,12 +161,42 @@ fn cmd_package_all(out_root: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn discover_registry_view_files(registry_src: &str) -> Vec<String> {
+    let mut files = Vec::new();
+    for line in registry_src.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with("import ") {
+            continue;
+        }
+        if let Some(from_idx) = trimmed.find("from ") {
+            let tail = trimmed[from_idx + 5..].trim();
+            let quote = tail.chars().next();
+            if quote == Some('\'') || quote == Some('"') {
+                let q = quote.unwrap();
+                if let Some(end_idx) = tail[1..].find(q) {
+                    let rel = &tail[1..1 + end_idx];
+                    if let Some(fname) = rel.strip_prefix("./") {
+                        files.push(fname.to_string());
+                    }
+                }
+            }
+        }
+    }
+    files
+}
+
 fn build_single_file_hub_html(webui_dir: &Path) -> std::io::Result<String> {
     let css = fs::read_to_string(webui_dir.join("styles.css"))?;
-    let hub_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/hub.js"))?);
-    let config_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/config.js"))?);
-    let analytics_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/analytics.js"))?);
-    let surrogates_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("views/surrogates.js"))?);
+    let registry_raw = fs::read_to_string(webui_dir.join("views/registry.js"))?;
+    let view_files = discover_registry_view_files(&registry_raw);
+
+    let mut bundled_views = String::new();
+    for fname in &view_files {
+        let view_src = fs::read_to_string(webui_dir.join("views").join(fname))?;
+        bundled_views.push_str(&strip_es_module_syntax(&view_src));
+        bundled_views.push('\n');
+    }
+    let registry_js = strip_es_module_syntax(&registry_raw);
     let app_js = strip_es_module_syntax(&fs::read_to_string(webui_dir.join("app.js"))?);
 
     Ok(format!(
@@ -175,7 +205,8 @@ fn build_single_file_hub_html(webui_dir: &Path) -> std::io::Result<String> {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NulKast Browser Hub (chrome://nulkast preview)</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'self' data:;" />
+  <title>NulKast Browser Hub (chrome://nulkast)</title>
   <style>{css}</style>
 </head>
 <body>
@@ -200,11 +231,8 @@ fn build_single_file_hub_html(webui_dir: &Path) -> std::io::Result<String> {
   <script>
 (function() {{
   'use strict';
-  {hub_js}
-  {config_js}
-  {analytics_js}
-  {surrogates_js}
-  const VIEW_REGISTRY = [hubView, configView, analyticsView, surrogatesView];
+  {bundled_views}
+  {registry_js}
   {app_js}
 }})();
   </script>
@@ -215,14 +243,30 @@ fn build_single_file_hub_html(webui_dir: &Path) -> std::io::Result<String> {
 }
 
 fn strip_es_module_syntax(src: &str) -> String {
-    src.lines()
-        .filter(|line| !line.trim_start().starts_with("import "))
-        .map(|line| {
-            line.replace("export const ", "const ")
-                .replace("export function ", "function ")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut out = Vec::new();
+    let mut in_multiline_import = false;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if in_multiline_import {
+            if trimmed.ends_with(';') || trimmed.contains(" from ") {
+                in_multiline_import = false;
+            }
+            continue;
+        }
+        if trimmed.starts_with("import ") {
+            if !trimmed.ends_with(';') && !trimmed.contains(" from ") {
+                in_multiline_import = true;
+            }
+            continue;
+        }
+        let cleaned = line
+            .replace("export default ", "")
+            .replace("export const ", "const ")
+            .replace("export let ", "let ")
+            .replace("export function ", "function ");
+        out.push(cleaned);
+    }
+    out.join("\n")
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -238,4 +282,27 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovers_views_from_registry_dynamically() {
+        let sample = "import { aView } from './a.js';\nimport { bView } from \"./b.js\";\nexport const VIEW_REGISTRY = [aView, bView];\n";
+        assert_eq!(
+            discover_registry_view_files(sample),
+            vec!["a.js".to_string(), "b.js".to_string()]
+        );
+    }
+
+    #[test]
+    fn strips_single_and_multiline_imports_and_exports() {
+        let sample = "import {\n  foo,\n  bar\n} from './x.js';\nexport const x = 1;\nexport function f() {}\n";
+        let stripped = strip_es_module_syntax(sample);
+        assert!(!stripped.contains("import"));
+        assert!(stripped.contains("const x = 1;"));
+        assert!(stripped.contains("function f() {}"));
+    }
 }

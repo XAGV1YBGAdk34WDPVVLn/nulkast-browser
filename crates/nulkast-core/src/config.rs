@@ -3,6 +3,21 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Automatic Cookie-Consent Banner handling mode (global default + per-site override).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CookieConsentMode {
+    /// Default ("NO"): reject all non-essential cookies and send Global Privacy Control (GPC)
+    #[default]
+    RejectAll,
+    /// "MINIMUM": accept only strictly necessary / essential cookies
+    Minimum,
+    /// "FULL": accept all cookies automatically (useful as a per-site override for sites that require cookies)
+    AcceptAll,
+    /// "OFF": do not auto-handle cookie consent banners
+    Off,
+}
+
 /// Global configuration for NulKast Browser's 5 independent toggleable modules.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +33,10 @@ pub struct ModuleConfig {
     pub fake_fetch_canaries: bool,
     pub spoof_bait_elements: bool,
     pub kill_adblock_overlays: bool,
+
+    /// Auto Cookie-Consent Banner handler (default: RejectAll / "NO")
+    #[serde(default)]
+    pub cookie_consent_mode: CookieConsentMode,
 
     /// Module 3: Leak & Fingerprint Guard (Layered Onion Defense — Blend In, Don't Stand Out)
     pub leak_guard_enabled: bool,
@@ -44,6 +63,10 @@ pub struct ModuleConfig {
     /// Per-domain surgical overrides (e.g. turning off fake_ads or shield for a fragile site)
     #[serde(default)]
     pub site_overrides: BTreeMap<String, SiteOverride>,
+
+    /// Optional user-supplied Adblock Plus / EasyList rules (`||domain^`, `@@||allow^`)
+    #[serde(default)]
+    pub custom_filter_rules: Vec<String>,
 }
 
 /// Optional per-domain overrides; `None` inherits the global setting.
@@ -60,6 +83,7 @@ pub struct SiteOverride {
     pub kill_adblock_overlays: Option<bool>,
     pub leak_guard_enabled: Option<bool>,
     pub fingerprint_noise_enabled: Option<bool>,
+    pub cookie_consent_mode: Option<CookieConsentMode>,
     pub note: Option<String>,
 }
 
@@ -77,6 +101,7 @@ pub struct EffectiveSitePolicy {
     pub fake_fetch_canaries: bool,
     pub spoof_bait_elements: bool,
     pub kill_adblock_overlays: bool,
+    pub cookie_consent_mode: CookieConsentMode,
     pub leak_guard_enabled: bool,
     pub block_webrtc_local_ip: bool,
     pub fingerprint_noise_enabled: bool,
@@ -121,6 +146,7 @@ impl Default for ModuleConfig {
             fake_fetch_canaries: true,
             spoof_bait_elements: true,
             kill_adblock_overlays: true,
+            cookie_consent_mode: CookieConsentMode::RejectAll,
 
             leak_guard_enabled: true,
             block_webrtc_local_ip: true,
@@ -141,6 +167,7 @@ impl Default for ModuleConfig {
             analytics_max_events: 5000,
 
             site_overrides: BTreeMap::new(),
+            custom_filter_rules: Vec::new(),
         }
     }
 }
@@ -188,6 +215,9 @@ impl ModuleConfig {
                 fake_fetch_canaries: false,
                 spoof_bait_elements: false,
                 kill_adblock_overlays: false,
+                cookie_consent_mode: override_match
+                    .and_then(|o| o.cookie_consent_mode)
+                    .unwrap_or(CookieConsentMode::Off),
                 leak_guard_enabled: false,
                 block_webrtc_local_ip: self.block_webrtc_local_ip,
                 fingerprint_noise_enabled: false,
@@ -237,6 +267,9 @@ impl ModuleConfig {
                 && override_match
                     .and_then(|o| o.kill_adblock_overlays)
                     .unwrap_or(self.kill_adblock_overlays),
+            cookie_consent_mode: override_match
+                .and_then(|o| o.cookie_consent_mode)
+                .unwrap_or(self.cookie_consent_mode),
             leak_guard_enabled: leak_guard,
             block_webrtc_local_ip: leak_guard && self.block_webrtc_local_ip,
             fingerprint_noise_enabled: leak_guard

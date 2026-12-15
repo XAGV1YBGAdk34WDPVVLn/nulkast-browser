@@ -1,7 +1,8 @@
 # NulKast Browser — 100% Dockerized Build, Test, QA & Packaging Makefile
-.PHONY: help docker-build build clippy ffi test lab-test test-android package-standalone sync-upstream phase3-dry-run qa audit clean
+.PHONY: help docker-build build clippy ffi test lab-test harness-contrived harness-live harness test-android package-standalone sync-upstream phase3-dry-run pii-audit dev-status qa audit clean
 
 COMPOSE := docker compose run --rm builder
+HARNESS_IMAGE ?= mcr.microsoft.com/playwright:v1.49.1-noble
 
 help:
 	@echo "NulKast Browser (100% Dockerized Factory)"
@@ -34,8 +35,26 @@ test:
 lab-test:
 	$(COMPOSE) bash -c "cargo run --release -p nulkast-cli -- compile --out dist/standalone && node tests/adversarial/run_adversarial_tests.mjs"
 
+harness-contrived:
+	docker run --rm --ipc=host -v $(CURDIR):/workspace -w /workspace $(HARNESS_IMAGE) node tests/browser_harness/run_browser_harness.mjs --suite contrived
+
+harness-live:
+	docker run --rm --ipc=host -v $(CURDIR):/workspace -w /workspace $(HARNESS_IMAGE) node tests/browser_harness/run_browser_harness.mjs --suite live
+
+harness:
+	docker run --rm --ipc=host -v $(CURDIR):/workspace -w /workspace $(HARNESS_IMAGE) node tests/browser_harness/run_browser_harness.mjs --suite all
+
+pii-audit:
+	python3 scripts/nk_dev.py pii-audit
+
+dev-status:
+	python3 scripts/nk_dev.py status
+
 test-android:
 	python3 tests/android/test_android_browser.py $(if $(DOCKER_ADB),--docker-adb $(DOCKER_ADB),)
+
+test-android-gauntlet:
+	python3 tests/android/run_device_browser_gauntlet.py --docker-adb $(or $(DOCKER_ADB),android-privacy-studio) $(if $(SERIAL),--serial $(SERIAL),) $(if $(PKG),--package $(PKG),)
 
 package-standalone:
 	$(COMPOSE) bash -c "cargo run --release -p nulkast-cli -- compile --out dist/standalone && cargo run --release -p nulkast-cli -- package-all --out dist"
@@ -46,7 +65,7 @@ sync-upstream:
 phase3-dry-run:
 	$(COMPOSE) bash -c "DRY_RUN=1 TARGET=android-arm64 bash chromium/scripts/build_chromium.sh"
 
-qa: clippy build ffi test lab-test package-standalone phase3-dry-run
+qa: clippy build ffi test lab-test package-standalone phase3-dry-run pii-audit
 	@echo "=== ALL NULKAST BROWSER DOCKER QA GATES PASSED ==="
 
 audit:

@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
 
-use crate::config::ModuleConfig;
+use crate::config::{ModuleConfig, GOOGLE_VAULT_DOMAINS};
 use crate::shield::{
     BLOCKED_AD_DOMAINS, BLOCKED_ANTI_ADBLOCK_DOMAINS, BLOCKED_TRACKER_DOMAINS,
-    TRACKING_QUERY_PARAMS,
+    HOST_SCOPED_TRACKING_PARAMS, TRACKING_QUERY_PARAMS,
 };
 
 /// Generates native Adblock Plus / Cromite network filter list (works identically on Win11, Linux & Android).
@@ -31,9 +31,16 @@ pub fn compile_cromite_filter_list() -> String {
     out.push_str("\n! === Third-Party Ping / Beacon Telemetry ===\n");
     out.push_str("*$ping,third-party\n");
 
-    out.push_str("\n! === Tracking Query Parameter Stripping ===\n");
+    out.push_str("\n! === Global Tracking Query Parameter Stripping ===\n");
     for p in TRACKING_QUERY_PARAMS {
         out.push_str(&format!("*$removeparam={p}\n"));
+    }
+
+    out.push_str("\n! === Host-Scoped Tracking Query Parameter Stripping ===\n");
+    for (dom, params) in HOST_SCOPED_TRACKING_PARAMS {
+        for p in *params {
+            out.push_str(&format!("*$removeparam={p},domain={dom}\n"));
+        }
     }
 
     out
@@ -46,12 +53,13 @@ pub fn compile_cromite_filter_list() -> String {
 /// - Custom thin-hook Chromium `DocumentStart` injector
 pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     let cfg_json = serde_json::to_string(default_cfg).unwrap_or_else(|_| "{}".into());
+    let vault_json = serde_json::to_string(GOOGLE_VAULT_DOMAINS).unwrap_or_else(|_| "[]".into());
     format!(
         r#"// ==UserScript==
 // @name         NulKast Browser Shield & Fake-Ad Engine
 // @namespace    https://nulkast.org/browser
-// @version      0.1.0
-// @description  Modular toggleable Fake-Ad surrogates, fetch-canary faking, bait spoofing, overlay killer, and plain-English Leak/Fingerprint X-Ray
+// @version      0.2.0
+// @description  Modular toggleable Fake-Ad surrogates, fetch/XHR canary faking, bait spoofing, overlay killer, Audio/Canvas/WebGL/ClientRects farbling, and plain-English Leak/Fingerprint X-Ray
 // @match        *://*/*
 // @run-at       document-start
 // @grant        none
@@ -61,6 +69,7 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
   'use strict';
 
   const DEFAULT_CONFIG = {cfg_json};
+  const GOOGLE_VAULT_DOMAINS = {vault_json};
   const STORAGE_KEY_OVERRIDES = '__nulkast_site_overrides_v1';
   const STORAGE_KEY_EVENTS = '__nulkast_xray_events_v1';
   const MAX_LOCAL_EVENTS = 250;
@@ -100,22 +109,51 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     }}
   }}
 
+  function isGoogleVaultHost(host) {{
+    if (!host) return false;
+    return GOOGLE_VAULT_DOMAINS.some(function(d) {{
+      return host === d || (host.length > d.length && host.endsWith('.' + d));
+    }});
+  }}
+
+  function findOverride(host, map) {{
+    if (!host || !map) return null;
+    let slice = host;
+    while (slice) {{
+      if (Object.prototype.hasOwnProperty.call(map, slice)) {{
+        return map[slice];
+      }}
+      const dot = slice.indexOf('.');
+      if (dot === -1) return null;
+      const next = slice.slice(dot + 1);
+      if (next.indexOf('.') === -1) return null;
+      slice = next;
+    }}
+    return null;
+  }}
+
   function resolvePolicy(host) {{
     const base = Object.assign({{}}, DEFAULT_CONFIG);
+    const isGoogle = Boolean(base.google_vault_enabled) && isGoogleVaultHost(host);
     const localOverrides = loadSiteOverrides();
-    const ov = localOverrides[host] || (base.site_overrides && base.site_overrides[host]) || null;
+    const ov = findOverride(host, localOverrides) || findOverride(host, base.site_overrides) || null;
     if (ov && ov.compat_mode) {{
       return {{
         host,
+        is_google_vault_origin: isGoogle,
         compat_mode: true,
         shield_enabled: false,
         fake_ads_enabled: false,
         fake_fetch_canaries: false,
         spoof_bait_elements: false,
         kill_adblock_overlays: false,
+        cookie_consent_mode: (ov && ov.cookie_consent_mode) || 'off',
         leak_guard_enabled: false,
-        block_webrtc_local_ip: false,
+        block_webrtc_local_ip: Boolean(base.block_webrtc_local_ip),
         fingerprint_noise_enabled: false,
+        farble_per_site_seed: false,
+        bucket_hardware_profile: false,
+        coarsen_perf_timers: false,
         block_beacons_and_pings: false,
         analytics_logging_enabled: base.analytics_logging_enabled
       }};
@@ -123,18 +161,21 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     const fakeAds = ov && typeof ov.fake_ads_enabled === 'boolean' ? ov.fake_ads_enabled : base.fake_ads_enabled;
     const shield = ov && typeof ov.shield_enabled === 'boolean' ? ov.shield_enabled : base.shield_enabled;
     const leak = ov && typeof ov.leak_guard_enabled === 'boolean' ? ov.leak_guard_enabled : base.leak_guard_enabled;
+    const fpDefault = isGoogle ? false : base.fingerprint_noise_enabled;
     return {{
       host,
+      is_google_vault_origin: isGoogle,
       compat_mode: false,
       shield_enabled: shield,
       fake_ads_enabled: fakeAds,
       fake_fetch_canaries: fakeAds && (ov && typeof ov.fake_fetch_canaries === 'boolean' ? ov.fake_fetch_canaries : base.fake_fetch_canaries),
       spoof_bait_elements: fakeAds && (ov && typeof ov.spoof_bait_elements === 'boolean' ? ov.spoof_bait_elements : base.spoof_bait_elements),
       kill_adblock_overlays: fakeAds && (ov && typeof ov.kill_adblock_overlays === 'boolean' ? ov.kill_adblock_overlays : base.kill_adblock_overlays),
+      cookie_consent_mode: (ov && ov.cookie_consent_mode) || base.cookie_consent_mode || 'reject_all',
       leak_guard_enabled: leak,
       block_webrtc_local_ip: leak && base.block_webrtc_local_ip,
-      fingerprint_noise_enabled: leak && (ov && typeof ov.fingerprint_noise_enabled === 'boolean' ? ov.fingerprint_noise_enabled : base.fingerprint_noise_enabled),
-      farble_per_site_seed: leak && base.farble_per_site_seed !== false,
+      fingerprint_noise_enabled: leak && (ov && typeof ov.fingerprint_noise_enabled === 'boolean' ? ov.fingerprint_noise_enabled : fpDefault),
+      farble_per_site_seed: leak && !isGoogle && base.farble_per_site_seed !== false,
       bucket_hardware_profile: leak && base.bucket_hardware_profile !== false,
       coarsen_perf_timers: leak && base.coarsen_perf_timers !== false,
       block_beacons_and_pings: shield && base.block_beacons_and_pings,
@@ -182,17 +223,55 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
   const policy = resolvePolicy(host);
   const siteFarbleSeed = computeSiteSeed(host);
 
-  // Expose lightweight runtime inspector API for chrome://nulkast & automated QA
+  const STORAGE_KEY_COOKIE_LOG = '__nulkast_cookie_consent_log_v1';
+
+  function loadCookieConsentLog() {{
+    try {{
+      const raw = root.localStorage && root.localStorage.getItem(STORAGE_KEY_COOKIE_LOG);
+      return raw ? JSON.parse(raw) : {{}};
+    }} catch (_) {{
+      return {{}};
+    }}
+  }}
+
+  function recordCookieConsent(entry) {{
+    try {{
+      const all = loadCookieConsentLog();
+      all[host] = Object.assign({{ host, ts_ms: Date.now() }}, entry);
+      if (root.localStorage) {{
+        root.localStorage.setItem(STORAGE_KEY_COOKIE_LOG, JSON.stringify(all));
+      }}
+    }} catch (_) {{}}
+  }}
+
+  // Expose lightweight runtime inspector & 1-click breakage-rescue API for chrome://nulkast & automated QA
   root.__NULKAST_RUNTIME__ = {{
-    version: '0.1.0',
+    version: '0.2.0',
     policy,
     siteFarbleSeed,
     getEvents: function() {{ return xrayEvents.slice(); }},
+    getCookieConsentLog: function() {{ return loadCookieConsentLog(); }},
     setSiteOverride: function(overrideObj) {{
       const all = loadSiteOverrides();
       all[host] = overrideObj;
       try {{ root.localStorage.setItem(STORAGE_KEY_OVERRIDES, JSON.stringify(all)); }} catch (_) {{}}
       return all[host];
+    }},
+    toggleCompatMode: function() {{
+      const all = loadSiteOverrides();
+      const cur = all[host] || {{}};
+      cur.compat_mode = !cur.compat_mode;
+      all[host] = cur;
+      try {{ root.localStorage.setItem(STORAGE_KEY_OVERRIDES, JSON.stringify(all)); }} catch (_) {{}}
+      return cur;
+    }},
+    setCookieMode: function(mode) {{
+      const all = loadSiteOverrides();
+      const cur = all[host] || {{}};
+      cur.cookie_consent_mode = mode;
+      all[host] = cur;
+      try {{ root.localStorage.setItem(STORAGE_KEY_OVERRIDES, JSON.stringify(all)); }} catch (_) {{}}
+      return cur;
     }}
   }};
 
@@ -279,17 +358,61 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     }};
   }}
 
+  if (policy.fake_fetch_canaries && root.XMLHttpRequest && root.XMLHttpRequest.prototype) {{
+    const xhrProto = root.XMLHttpRequest.prototype;
+    const origOpen = xhrProto.open;
+    const origSend = xhrProto.send;
+    if (typeof origOpen === 'function' && typeof origSend === 'function') {{
+      xhrProto.open = function(method, url) {{
+        this.__nkCanaryUrl = matchesCanary(url) ? String(url) : null;
+        return origOpen.apply(this, arguments);
+      }};
+      xhrProto.send = function() {{
+        if (this.__nkCanaryUrl) {{
+          const targetUrl = this.__nkCanaryUrl;
+          logXray(
+            'fake_ad_surrogate',
+            'XMLHttpRequest ad-canary probe to ' + targetUrl,
+            'Intercepted locally & dispatched synthetic 200 OK XHR load (0 bytes sent)',
+            'Adblock Canary — legacy anti-adblock scripts use XMLHttpRequest to test if ad scripts fail to load.',
+            24000
+          );
+          const self = this;
+          try {{
+            Object.defineProperty(self, 'readyState', {{ value: 4, configurable: true }});
+            Object.defineProperty(self, 'status', {{ value: 200, configurable: true }});
+            Object.defineProperty(self, 'statusText', {{ value: 'OK', configurable: true }});
+            Object.defineProperty(self, 'responseText', {{ value: '/* nulkast synthetic surrogate */', configurable: true }});
+            Object.defineProperty(self, 'response', {{ value: '/* nulkast synthetic surrogate */', configurable: true }});
+          }} catch (_) {{}}
+          setTimeout(function() {{
+            try {{ if (typeof self.onreadystatechange === 'function') self.onreadystatechange(); }} catch (_) {{}}
+            try {{ if (typeof self.onload === 'function') self.onload({{ target: self }}); }} catch (_) {{}}
+            try {{ if (typeof self.dispatchEvent === 'function' && typeof root.Event === 'function') self.dispatchEvent(new root.Event('load')); }} catch (_) {{}}
+          }}, 0);
+          return;
+        }}
+        return origSend.apply(this, arguments);
+      }};
+    }}
+  }}
+
   // =========================================================================
-  // MODULE 2C: Bait <div> Dimension Spoofing (offsetHeight / clientHeight)
+  // MODULE 2C: Bait <div> Dimension Spoofing (offsetHeight / clientHeight /
+  //            getBoundingClientRect / getComputedStyle)
   // =========================================================================
   if (policy.spoof_bait_elements && root.HTMLElement && root.HTMLElement.prototype) {{
+    const isBaitEl = function(el) {{
+      return !!(el && el.className && BAIT_CLASS_RE.test(String(el.className)));
+    }};
+
     const origOffsetHeight = Object.getOwnPropertyDescriptor(root.HTMLElement.prototype, 'offsetHeight');
     if (origOffsetHeight && typeof origOffsetHeight.get === 'function') {{
       Object.defineProperty(root.HTMLElement.prototype, 'offsetHeight', {{
         configurable: true,
         get: function() {{
           const real = origOffsetHeight.get.call(this);
-          if (real === 0 && this.className && BAIT_CLASS_RE.test(String(this.className))) {{
+          if (real === 0 && isBaitEl(this)) {{
             logXray(
               'anti_adblock_defused',
               'Bait element <div class="' + String(this.className) + '"> offsetHeight check',
@@ -303,19 +426,78 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
         }}
       }});
     }}
+
+    const elemProto = (root.Element && root.Element.prototype) || root.HTMLElement.prototype;
+    const origClientHeight = Object.getOwnPropertyDescriptor(elemProto, 'clientHeight');
+    if (origClientHeight && typeof origClientHeight.get === 'function') {{
+      Object.defineProperty(elemProto, 'clientHeight', {{
+        configurable: true,
+        get: function() {{
+          const real = origClientHeight.get.call(this);
+          if (real === 0 && isBaitEl(this)) {{
+            return 250;
+          }}
+          return real;
+        }}
+      }});
+    }}
+
+    if (typeof elemProto.getBoundingClientRect === 'function') {{
+      const origRect = elemProto.getBoundingClientRect;
+      elemProto.getBoundingClientRect = function() {{
+        const rect = origRect.apply(this, arguments);
+        if (rect && rect.height === 0 && isBaitEl(this)) {{
+          return {{
+            x: rect.x, y: rect.y, top: rect.top, left: rect.left,
+            width: rect.width || 300, height: 250,
+            right: (rect.left || 0) + (rect.width || 300),
+            bottom: (rect.top || 0) + 250,
+            toJSON: function() {{ return this; }}
+          }};
+        }}
+        return rect;
+      }};
+    }}
+
+    if (typeof root.getComputedStyle === 'function') {{
+      const origGCS = root.getComputedStyle.bind(root);
+      root.getComputedStyle = function(el, pseudo) {{
+        const style = origGCS(el, pseudo);
+        if (style && isBaitEl(el) && (style.height === '0px' || style.display === 'none')) {{
+          return new Proxy(style, {{
+            get: function(target, prop) {{
+              if (prop === 'height') return '250px';
+              if (prop === 'display') return 'block';
+              if (prop === 'visibility') return 'visible';
+              const v = target[prop];
+              return typeof v === 'function' ? v.bind(target) : v;
+            }}
+          }});
+        }}
+        return style;
+      }};
+    }}
   }}
 
   // =========================================================================
-  // MODULE 2D: Overlay, Scroll-Lock & Blur Killer
+  // MODULE 2D: Overlay, Scroll-Lock & Blur Killer (+ Obfuscated Admiral /
+  //            Fixed-Overlay Text Heuristic + MutationObserver)
   // =========================================================================
   if (policy.kill_adblock_overlays && root.document) {{
+    const ADBLOCK_TEXT_RE = /(currently using an ad\s?blocker|we noticed\s+(?:that\s+)?you.?re[\s\S]{{0,40}}ad\s?blocker|turn off your ad\s?blocker|disable your ad\s?blocker|removing the ad\s?blocker|powered by\s+admiral|allow ads on\s)/i;
+    const CONTINUE_BTN_RE = /^(continue to site|continue without|no thanks|dismiss|close)$/i;
+
     const unlockOverlays = function() {{
       try {{
         const docEl = root.document.documentElement;
         const body = root.document.body;
+        let removedCount = 0;
+
+        // Pass 1: Known class/id selectors
         const modals = root.document.querySelectorAll('[class*="adblock" i], [id*="adblock" i], [class*="fc-ab-root"], [class*="admiral"]');
         modals.forEach(function(el) {{
           el.remove();
+          removedCount += 1;
           logXray(
             'anti_adblock_defused',
             'Anti-adblock modal overlay (' + (el.id || el.className) + ')',
@@ -324,7 +506,43 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
             0
           );
         }});
-        if (modals.length > 0) {{
+
+        // Pass 2: Obfuscated fixed/high-z-index overlays (e.g. Admiral randomized classes)
+        if (body && typeof root.getComputedStyle === 'function') {{
+          const candidates = root.document.querySelectorAll('body > div, body > section, body > aside, [role="dialog"], [aria-modal="true"]');
+          candidates.forEach(function(el) {{
+            try {{
+              // Use textContent first (zero layout reflow) before ever querying getComputedStyle
+              const txt = (el.textContent || '').trim();
+              if (!txt || txt.length > 4000 || !ADBLOCK_TEXT_RE.test(txt)) return;
+              const cs = root.getComputedStyle(el);
+              const z = parseInt(cs && cs.zIndex, 10) || 0;
+              const isOverlay = (cs && (cs.position === 'fixed' || cs.position === 'sticky')) || z >= 999 || el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true';
+              if (!isOverlay) return;
+
+              // Prefer clicking "Continue to site" if offered so site state unlocks cleanly
+              const btns = el.querySelectorAll('button, a, [role="button"]');
+              for (let i = 0; i < btns.length; i++) {{
+                const bt = (btns[i].innerText || btns[i].textContent || '').trim();
+                if (CONTINUE_BTN_RE.test(bt) && typeof btns[i].click === 'function') {{
+                  try {{ btns[i].click(); }} catch (_) {{}}
+                  break;
+                }}
+              }}
+              el.remove();
+              removedCount += 1;
+              logXray(
+                'anti_adblock_defused',
+                'Obfuscated anti-adblock modal (Admiral / randomized CSS)',
+                'Detected anti-adblock text in fixed overlay, removed modal & unlocked scrolling',
+                'Anti-adblock vendors like Admiral randomize CSS class names to evade simple selectors; NulKast detects and removes the fixed overlay directly.',
+                0
+              );
+            }} catch (_) {{}}
+          }});
+        }}
+
+        if (removedCount > 0) {{
           if (docEl && docEl.style && docEl.style.overflow === 'hidden') docEl.style.overflow = '';
           if (body && body.style && body.style.overflow === 'hidden') body.style.overflow = '';
           if (body && body.style && body.style.filter && body.style.filter.indexOf('blur') !== -1) body.style.filter = '';
@@ -332,7 +550,24 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
       }} catch (_) {{}}
     }};
     if (typeof root.addEventListener === 'function') {{
-      root.addEventListener('DOMContentLoaded', unlockOverlays);
+      root.addEventListener('DOMContentLoaded', function() {{
+        unlockOverlays();
+        setTimeout(unlockOverlays, 800);
+        setTimeout(unlockOverlays, 2000);
+        setTimeout(unlockOverlays, 3500);
+        if (typeof root.MutationObserver === 'function' && root.document.documentElement) {{
+          let scheduled = false;
+          const obs = new root.MutationObserver(function() {{
+            if (scheduled) return;
+            scheduled = true;
+            setTimeout(function() {{
+              scheduled = false;
+              unlockOverlays();
+            }}, 80);
+          }});
+          obs.observe(root.document.documentElement, {{ childList: true, subtree: true }});
+        }}
+      }});
     }}
     root.__NULKAST_RUNTIME__.runOverlayCleanup = unlockOverlays;
   }}
@@ -342,9 +577,17 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
   // =========================================================================
   if (policy.block_beacons_and_pings && root.navigator && typeof root.navigator.sendBeacon === 'function') {{
     const nativeBeacon = root.navigator.sendBeacon.bind(root.navigator);
+    const BEACON_PATH_RE = /(analytics|telemetry|doubleclick|track|beacon|collect|metrics|pixel|ping|\/v\d+\/e\b|\/events?\b)/i;
     root.navigator.sendBeacon = function(url, data) {{
-      const s = String(url || '').toLowerCase();
-      if (s.indexOf('analytics') !== -1 || s.indexOf('telemetry') !== -1 || s.indexOf('doubleclick') !== -1 || s.indexOf('track') !== -1 || s.indexOf('beacon') !== -1) {{
+      const s = String(url || '');
+      let isCrossOrigin = false;
+      try {{
+        if (root.URL && root.location && root.location.href) {{
+          const parsed = new root.URL(s, root.location.href);
+          isCrossOrigin = parsed.hostname.toLowerCase() !== host;
+        }}
+      }} catch (_) {{}}
+      if (isCrossOrigin || BEACON_PATH_RE.test(s)) {{
         logXray(
           'data_leak_blocked',
           'navigator.sendBeacon() to ' + url,
@@ -360,11 +603,38 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
 
   // =========================================================================
   // MODULE 3: Onion-Layered Fingerprint & Data-Leak Guard (Blend In!)
-  //   - Layer 3: Deterministic Per-Site Seeded Farbling (Canvas / ClientRects)
+  //   - Layer 3: Deterministic Per-Site Seeded Farbling (Canvas Pixels / WebGL)
   //   - Layer 4: Crowd Hardware Bucketing (CPU cores / RAM / Battery / Timer)
   //   - Layer 7: WebRTC Local-IP Leak Containment
   // =========================================================================
   if (policy.fingerprint_noise_enabled && root.HTMLCanvasElement && root.HTMLCanvasElement.prototype) {{
+    const farblePixelData = function(data) {{
+      if (!data || !data.length) return;
+      const len = data.length;
+      const delta = (siteFarbleSeed & 1) ? 1 : -1;
+      const step = Math.max(4, Math.floor(len / 32) & ~3);
+      for (let i = 0; i < len; i += step) {{
+        const ch = (siteFarbleSeed + i) % 3;
+        const idx = i + ch;
+        if (idx < len) {{
+          const v = data[idx];
+          data[idx] = v === 0 ? 1 : (v === 255 ? 254 : v + delta);
+        }}
+      }}
+    }};
+
+    const ctx2dProto = root.CanvasRenderingContext2D && root.CanvasRenderingContext2D.prototype;
+    const origGetImageData = ctx2dProto && typeof ctx2dProto.getImageData === 'function' ? ctx2dProto.getImageData : null;
+    if (origGetImageData) {{
+      ctx2dProto.getImageData = function() {{
+        const img = origGetImageData.apply(this, arguments);
+        if (policy.farble_per_site_seed && img && img.data) {{
+          farblePixelData(img.data);
+        }}
+        return img;
+      }};
+    }}
+
     const origToDataURL = root.HTMLCanvasElement.prototype.toDataURL;
     if (typeof origToDataURL === 'function') {{
       root.HTMLCanvasElement.prototype.toDataURL = function() {{
@@ -372,17 +642,97 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
           'fingerprint_guard',
           'Canvas HTMLCanvasElement.toDataURL() readout',
           policy.farble_per_site_seed
-            ? 'Applied deterministic per-site farbling (consistent on this site, unlinkable across sites)'
+            ? 'Applied deterministic per-site pixel farbling (valid PNG, consistent on this site, unlinkable across sites)'
             : 'Detected & logged GPU/Canvas fingerprinting readout',
-          'Trackers draw invisible text/shapes to a hidden canvas to compute a unique hardware hash without cookies. Consistent per-site farbling fools spoofer detectors while preventing cross-site correlation.',
+          'Trackers draw invisible text/shapes to a hidden canvas to compute a unique hardware hash without cookies. Consistent per-site pixel farbling keeps PNG decoding valid while preventing cross-site correlation.',
           0
         );
+        if (policy.farble_per_site_seed && typeof this.getContext === 'function' && this.width > 0 && this.height > 0 && root.document && typeof root.document.createElement === 'function') {{
+          try {{
+            const clone = root.document.createElement('canvas');
+            clone.width = this.width;
+            clone.height = this.height;
+            const cctx = clone.getContext('2d');
+            if (cctx && origGetImageData) {{
+              cctx.drawImage(this, 0, 0);
+              const img = origGetImageData.call(cctx, 0, 0, clone.width, clone.height);
+              farblePixelData(img.data);
+              cctx.putImageData(img, 0, 0);
+              return origToDataURL.apply(clone, arguments);
+            }}
+          }} catch (_) {{}}
+        }}
         const raw = origToDataURL.apply(this, arguments);
-        if (policy.farble_per_site_seed && typeof raw === 'string') {{
-          // Append deterministic per-site metadata tag in mock/non-binary contexts or subtle pixel delta
+        if (policy.farble_per_site_seed && typeof raw === 'string' && typeof this.getContext !== 'function') {{
           return raw + '#nk=' + (siteFarbleSeed & 0xffff).toString(16);
         }}
         return raw;
+      }};
+    }}
+
+    const maskWebglProto = function(proto) {{
+      if (!proto || typeof proto.getParameter !== 'function') return;
+      const origGetParam = proto.getParameter;
+      proto.getParameter = function(param) {{
+        if (param === 0x9246) {{
+          logXray('fingerprint_guard', 'WebGL UNMASKED_RENDERER_WEBGL probe', 'Returned generic crowd GPU renderer string', 'Trackers query exact GPU model strings via WEBGL_debug_renderer_info to fingerprint your hardware.', 0);
+          return 'Generic WebGL Renderer';
+        }}
+        if (param === 0x9245) {{
+          return 'Generic WebGL Vendor';
+        }}
+        return origGetParam.apply(this, arguments);
+      }};
+    }};
+    maskWebglProto(root.WebGLRenderingContext && root.WebGLRenderingContext.prototype);
+    maskWebglProto(root.WebGL2RenderingContext && root.WebGL2RenderingContext.prototype);
+
+    // Deterministic per-site AudioContext farbling (defeats AudioFingerprint hashes without audible artifacts)
+    if (policy.farble_per_site_seed && root.AudioBuffer && root.AudioBuffer.prototype && typeof root.AudioBuffer.prototype.getChannelData === 'function') {{
+      const origGetChannelData = root.AudioBuffer.prototype.getChannelData;
+      root.AudioBuffer.prototype.getChannelData = function() {{
+        const arr = origGetChannelData.apply(this, arguments);
+        if (arr && arr.length && !arr.__nkFarbled) {{
+          const eps = ((siteFarbleSeed & 1) ? 1 : -1) * 1e-7;
+          const step = Math.max(1, Math.floor(arr.length / 16));
+          for (let i = 0; i < arr.length; i += step) {{
+            arr[i] = arr[i] + eps;
+          }}
+          try {{ arr.__nkFarbled = true; }} catch (_) {{}}
+          logXray(
+            'fingerprint_guard',
+            'AudioBuffer.getChannelData() readout',
+            'Applied deterministic per-site 1e-7 sample farbling (inaudible, unlinkable across sites)',
+            'Trackers synthesize an inaudible WebAudio waveform and hash the floating-point samples to fingerprint your audio stack.',
+            0
+          );
+        }}
+        return arr;
+      }};
+    }}
+
+    // Deterministic per-site sub-pixel ClientRects farbling (defeats font/layout sub-pixel fingerprinting)
+    if (policy.farble_per_site_seed && root.Element && root.Element.prototype && typeof root.Element.prototype.getClientRects === 'function') {{
+      const origGetClientRects = root.Element.prototype.getClientRects;
+      const rectDelta = (((siteFarbleSeed & 7) - 3.5) * 0.0001);
+      root.Element.prototype.getClientRects = function() {{
+        const list = origGetClientRects.apply(this, arguments);
+        if (!list || !list.length) return list;
+        const out = [];
+        for (let i = 0; i < list.length; i++) {{
+          const r = list[i];
+          out.push({{
+            x: r.x + rectDelta,
+            y: r.y,
+            top: r.top,
+            left: r.left + rectDelta,
+            right: r.right + rectDelta,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height
+          }});
+        }}
+        return out;
       }};
     }}
   }}
@@ -435,7 +785,179 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     }};
     root.RTCPeerConnection.prototype = NativeRTC.prototype;
   }}
+
+  // =========================================================================
+  // MODULE 2E: Auto Cookie-Consent Banner Handler (NO / MINIMUM / FULL / OFF)
+  //            Tracks every auto-handled site so user can override per-domain
+  // =========================================================================
+  if (policy.cookie_consent_mode && policy.cookie_consent_mode !== 'off') {{
+    const cmode = policy.cookie_consent_mode;
+
+    // Broadcast Global Privacy Control (GPC) when mode is NO (reject_all) or MINIMUM
+    if ((cmode === 'reject_all' || cmode === 'minimum') && root.navigator) {{
+      try {{
+        Object.defineProperty(root.navigator, 'globalPrivacyControl', {{
+          configurable: true,
+          get: function() {{ return true; }}
+        }});
+      }} catch (_) {{}}
+    }}
+
+    let cookieHandled = false;
+    const CMP_SELECTORS = {{
+      reject_all: [
+        ['OneTrust', '#onetrust-reject-all-handler'],
+        ['Cookiebot', '#CybotCookiebotDialogBodyButtonDecline'],
+        ['Didomi', '#didomi-notice-disagree-button'],
+        ['Quantcast', '.qc-cmp2-summary-buttons button[mode="secondary"]'],
+        ['CookieYes', '.cky-btn-reject'],
+        ['Osano', '.osano-cm-denyAll'],
+        ['Sourcepoint', 'button[title*="Reject" i], button[aria-label*="Reject" i], button[title*="Decline" i]']
+      ],
+      minimum: [
+        ['OneTrust', '#onetrust-reject-all-handler, .save-preference-btn-handler'],
+        ['Cookiebot', '#CybotCookiebotDialogBodyButtonDecline, #CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll'],
+        ['Didomi', '#didomi-notice-disagree-button'],
+        ['Quantcast', '.qc-cmp2-summary-buttons button[mode="secondary"]'],
+        ['CookieYes', '.cky-btn-reject'],
+        ['Osano', '.osano-cm-save']
+      ],
+      accept_all: [
+        ['OneTrust', '#onetrust-accept-btn-handler'],
+        ['Cookiebot', '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept'],
+        ['Didomi', '#didomi-notice-agree-button'],
+        ['Quantcast', '.qc-cmp2-summary-buttons button[mode="primary"]'],
+        ['CookieYes', '.cky-btn-accept'],
+        ['Osano', '.osano-cm-accept-all'],
+        ['Sourcepoint', 'button[title*="Accept" i], button[aria-label*="Accept" i]']
+      ]
+    }};
+
+    const TEXT_MATCHERS = {{
+      reject_all: [
+        /^(reject all|decline all|refuse all|deny all|reject|decline|disagree|do not accept|do not sell|no,?\s*thanks|continue without accepting|opt out)$/i,
+        /^(essential only|necessary only|strictly necessary|only essential|only necessary)$/i
+      ],
+      minimum: [
+        /^(essential only|necessary only|strictly necessary|only essential|only necessary|accept essential|save preferences|confirm my choices)$/i,
+        /^(reject all|decline all)$/i
+      ],
+      accept_all: [
+        /^(accept all|allow all|agree|i agree|accept cookies|yes,?\s*i agree|accept & continue|accept and continue|accept)$/i
+      ]
+    }};
+
+    const CONTAINER_RE = /(cookie|consent|gdpr|ccpa|privacy|onetrust|cybot|didomi|qc-cmp|trustarc|sp_message|osano|cky-|pmc-privacy|terms of use)/i;
+
+    const handleCookieBanners = function() {{
+      if (cookieHandled || !root.document || !root.document.querySelectorAll) return;
+      try {{
+        // 1. Direct CMP button selectors
+        const directList = CMP_SELECTORS[cmode] || [];
+        for (let i = 0; i < directList.length; i++) {{
+          const cmpName = directList[i][0];
+          const sel = directList[i][1];
+          const btn = root.document.querySelector(sel);
+          if (btn && typeof btn.click === 'function') {{
+            const txt = (btn.innerText || btn.textContent || btn.getAttribute('aria-label') || '').trim().slice(0, 60);
+            btn.click();
+            cookieHandled = true;
+            recordCookieConsent({{ mode: cmode, cmp: cmpName, action: 'clicked', buttonText: txt }});
+            logXray('cookie_consent_handled', 'Cookie consent popup (' + cmpName + ')', 'Auto-clicked "' + (txt || sel) + '" (mode=' + cmode + ')', 'Automatically dismissed cookie popup per your NulKast Cookie Consent policy (' + cmode + '). Tracked per-site in case you need to allow cookies for this site.', 0);
+            return;
+          }}
+        }}
+
+        // 2. Semantic button search inside cookie/privacy containers (priority-ordered passes)
+        const rxList = TEXT_MATCHERS[cmode] || [];
+        const containers = root.document.querySelectorAll('[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="privacy" i], [class*="privacy" i], [role="dialog"], [aria-modal="true"]');
+        for (let c = 0; c < containers.length; c++) {{
+          const box = containers[c];
+          const meta = (box.id || '') + ' ' + (box.className || '') + ' ' + ((box.innerText || '').slice(0, 260));
+          if (!CONTAINER_RE.test(meta)) continue;
+          const btns = box.querySelectorAll('button, a[role="button"], input[type="button"], input[type="submit"]');
+          for (let p = 0; p < rxList.length; p++) {{
+            const rx = rxList[p];
+            for (let b = 0; b < btns.length; b++) {{
+              const btn = btns[b];
+              const txt = (btn.innerText || btn.textContent || btn.value || btn.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ');
+              if (txt && rx.test(txt)) {{
+                btn.click();
+                cookieHandled = true;
+                recordCookieConsent({{ mode: cmode, cmp: 'GenericCMP', action: 'clicked', buttonText: txt.slice(0, 60) }});
+                logXray('cookie_consent_handled', 'Cookie consent dialog', 'Auto-clicked "' + txt.slice(0, 60) + '" (mode=' + cmode + ')', 'Automatically answered cookie consent banner per your NulKast policy (' + cmode + '). Tracked per-site so you can override if needed.', 0);
+                return;
+              }}
+            }}
+          }}
+          // 3. Informational notice-only privacy bars (e.g. PMC Terms/Privacy Rights with only a close X)
+          if (cmode === 'reject_all' || cmode === 'minimum') {{
+            const closeBtn = box.querySelector('button[aria-label*="close" i], button[aria-label*="dismiss" i], .close-button, [class*="close" i]');
+            if (closeBtn && typeof closeBtn.click === 'function') {{
+              closeBtn.click();
+              cookieHandled = true;
+              recordCookieConsent({{ mode: cmode, cmp: 'NoticeBanner', action: 'dismissed', buttonText: 'close' }});
+              logXray('cookie_consent_handled', 'Privacy/cookie notice bar', 'Auto-dismissed notice banner (mode=' + cmode + ')', 'Dismissed non-blocking cookie/privacy notice bar automatically.', 0);
+              return;
+            }}
+          }}
+        }}
+      }} catch (_) {{}}
+    }};
+
+    if (typeof root.addEventListener === 'function') {{
+      root.addEventListener('DOMContentLoaded', function() {{
+        handleCookieBanners();
+        setTimeout(handleCookieBanners, 700);
+        setTimeout(handleCookieBanners, 1800);
+        if (typeof root.MutationObserver === 'function' && root.document.documentElement) {{
+          let cSched = false;
+          const cObs = new root.MutationObserver(function() {{
+            if (cookieHandled) {{
+              try {{ cObs.disconnect(); }} catch (_) {{}}
+              return;
+            }}
+            if (cSched) return;
+            cSched = true;
+            setTimeout(function() {{
+              cSched = false;
+              handleCookieBanners();
+              if (cookieHandled) {{
+                try {{ cObs.disconnect(); }} catch (_) {{}}
+              }}
+            }}, 120);
+          }});
+          cObs.observe(root.document.documentElement, {{ childList: true, subtree: true }});
+          setTimeout(function() {{ try {{ cObs.disconnect(); }} catch (_) {{}} }}, 15000);
+        }}
+      }});
+    }}
+    root.__NULKAST_RUNTIME__.runCookieConsent = handleCookieBanners;
+  }}
 }})(typeof window !== 'undefined' ? window : globalThis);
 "#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_list_uses_host_scoped_removeparam_for_generic_params() {
+        let fl = compile_cromite_filter_list();
+        assert!(fl.contains("*$removeparam=fbclid\n"));
+        assert!(fl.contains("*$removeparam=si,domain=youtube.com\n"));
+        assert!(!fl.contains("*$removeparam=si\n"));
+    }
+
+    #[test]
+    fn userscript_includes_xhr_audio_clientrects_and_google_vault() {
+        let js = compile_document_start_userscript(&ModuleConfig::default());
+        assert!(js.contains("XMLHttpRequest"));
+        assert!(js.contains("AudioBuffer"));
+        assert!(js.contains("getClientRects"));
+        assert!(js.contains("GOOGLE_VAULT_DOMAINS"));
+        assert!(js.contains("toggleCompatMode"));
+    }
 }

@@ -114,9 +114,8 @@ EOF
     "$REPO_ROOT/target/aarch64-linux-android/release/libnulkast_ffi.a" \
     -o /tmp/libnulkast_ffi_merged.o 2>/dev/null
   "$LLVM_BIN/llvm-objcopy" \
-    --keep-global-symbol=nk_evaluate_request \
-    --keep-global-symbol=nk_default_config_json \
-    --keep-global-symbol=nk_free_string \
+    --wildcard \
+    --keep-global-symbol='nk_*' \
     /tmp/libnulkast_ffi_merged.o
   rm -f "$REPO_ROOT/dist/ffi/libnulkast_ffi.a"
   "$LLVM_BIN/llvm-ar" rcs "$REPO_ROOT/dist/ffi/libnulkast_ffi.a" /tmp/libnulkast_ffi_merged.o

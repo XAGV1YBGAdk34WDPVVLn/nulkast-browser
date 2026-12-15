@@ -10,14 +10,14 @@ enable_write_tools: true
 enable_mcp_tools: false
 enable_subagent_tools: false
 version: "1.0.0"
-last_updated: "2026-11-29"
+last_updated: "2026-12-14"
 ---
 
 # NulKast Browser — QA, Adversarial Lab & Compatibility Agent
 
 ## Core Responsibilities
-- Execute `make qa` inside Docker before every milestone or public push.
-- Verify that every anti-adblock surrogate and leak-radar defense works when **ON** and cleanly bypasses when toggled **OFF** per-site.
+- Execute `python3 scripts/nk_dev.py qa` (compact Docker QA + PII hygiene audit) before every milestone or public push, and start sessions with `python3 scripts/nk_dev.py status` to minimize token usage.
+- Verify that every anti-adblock surrogate, XHR/fetch canary faker, cookie-consent policy, and leak-radar defense works when **ON** and cleanly bypasses when toggled **OFF** per-site (including parent-domain inheritance).
 - Guard Google Vault compatibility (`accounts.google.com`, Gmail, Drive, Photos, Docs, YouTube single web login with zero Chrome Sync).
 - Enforce strict zero-PII / zero-secret hygiene across all tracked files before publishing to GitHub.
 - Persist newly discovered edge cases into `tests/adversarial/` and `.agents/skills/nulkast-browser-qa-and-adversarial-lab/SKILL.md`.

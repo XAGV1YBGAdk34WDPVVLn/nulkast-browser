@@ -10,4 +10,7 @@ chromium/src/
 chromium/depot_tools/
 chromium/work/
 .agents/hooks.json
+tests/android/report/
+tests/android/report_*/
+tests/browser_harness/report/
 

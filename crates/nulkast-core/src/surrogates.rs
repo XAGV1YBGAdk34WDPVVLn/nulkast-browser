@@ -234,6 +234,90 @@ impl SurrogateRegistry {
   };
 })();"#.into(),
                 },
+                SurrogateEntry {
+                    id: "prebid_js".into(),
+                    label: "Prebid.js Header Bidding Stub (pbjs)".into(),
+                    kind: SurrogateKind::AdSdkMock,
+                    url_patterns: vec![
+                        "cdn.jsdelivr.net/npm/prebid".into(),
+                        "acdn.adnxs.com/prebid/".into(),
+                        "prebid-cdn.".into(),
+                    ],
+                    mime_type: "application/javascript".into(),
+                    why_explanation: "Publishers run header-bidding auctions via pbjs.que; this inert stub resolves bidsBackHandler immediately with zero RTB network traffic.".into(),
+                    body: r#"(function(){
+  'use strict';
+  var noop = function(){};
+  var pbjs = window.pbjs || {};
+  var prev = Array.isArray(pbjs.que) ? pbjs.que.slice() : [];
+  pbjs.libLoaded = true;
+  pbjs.addAdUnits = noop;
+  pbjs.removeAdUnit = noop;
+  pbjs.setConfig = noop;
+  pbjs.setTargetingForGPTAsync = noop;
+  pbjs.getBidResponses = function(){ return {}; };
+  pbjs.requestBids = function(opts){
+    if (opts && typeof opts.bidsBackHandler === 'function') {
+      setTimeout(function(){ try { opts.bidsBackHandler({}); } catch(_) {} }, 0);
+    }
+  };
+  pbjs.que = { push: function(fn){ try { if (typeof fn === 'function') fn(); } catch(_) {} } };
+  window.pbjs = pbjs;
+  prev.forEach(function(fn){ pbjs.que.push(fn); });
+})();"#.into(),
+                },
+                SurrogateEntry {
+                    id: "amazon_apstag".into(),
+                    label: "Amazon Publisher Services (apstag.js)".into(),
+                    kind: SurrogateKind::AdSdkMock,
+                    url_patterns: vec![
+                        "c.amazon-adsystem.com/aax2/apstag.js".into(),
+                    ],
+                    mime_type: "application/javascript".into(),
+                    why_explanation: "Prevents news sites from stalling ad/page rendering while waiting on Amazon's header-bidding callback.".into(),
+                    body: r#"(function(){
+  'use strict';
+  var noop = function(){};
+  window.apstag = {
+    init: noop,
+    setDisplayBids: noop,
+    targetingKeys: function(){ return []; },
+    fetchBids: function(_cfg, cb){ if (typeof cb === 'function') setTimeout(function(){ try { cb([]); } catch(_) {} }, 0); }
+  };
+})();"#.into(),
+                },
+                SurrogateEntry {
+                    id: "taboola_outbrain".into(),
+                    label: "Taboola / Outbrain Native-Ad Widget Stub".into(),
+                    kind: SurrogateKind::AdSdkMock,
+                    url_patterns: vec![
+                        "cdn.taboola.com/libtrc/".into(),
+                        "widgets.outbrain.com/outbrain.js".into(),
+                    ],
+                    mime_type: "application/javascript".into(),
+                    why_explanation: "Stops clickbait recommendation widgets and cross-site trackers while keeping page scripts error-free.".into(),
+                    body: r#"(function(){
+  'use strict';
+  window._taboola = window._taboola || [];
+  window._taboola.push = function(){ return 0; };
+  window.OBR = window.OBR || { extern: { researchWidget: function(){}, reloadWidget: function(){} } };
+})();"#.into(),
+                },
+                SurrogateEntry {
+                    id: "scorecard_research".into(),
+                    label: "Comscore / ScorecardResearch Beacon Stub".into(),
+                    kind: SurrogateKind::AnalyticsStub,
+                    url_patterns: vec![
+                        "sb.scorecardresearch.com/beacon.js".into(),
+                        "sb.scorecardresearch.com/cs/".into(),
+                    ],
+                    mime_type: "application/javascript".into(),
+                    why_explanation: "Neutralizes Comscore audience-measurement beacons without breaking publisher scripts that call COMSCORE.beacon().".into(),
+                    body: r#"(function(){
+  'use strict';
+  window.COMSCORE = { beacon: function(){}, purge: function(){} };
+})();"#.into(),
+                },
             ],
         }
     }
@@ -242,10 +326,96 @@ impl SurrogateRegistry {
         &self.entries
     }
 
-    pub fn match_url(&self, url: &str) -> Option<&SurrogateEntry> {
-        let lower = url.to_ascii_lowercase();
-        self.entries
-            .iter()
-            .find(|e| e.url_patterns.iter().any(|pat| lower.contains(pat)))
+    /// Match a request URL against registered surrogates using host-boundary + path-prefix checks
+    /// (never raw query-string substring matching) and never hijack document navigations.
+    pub fn match_url(&self, url: &str, resource_type: &str) -> Option<&SurrogateEntry> {
+        if matches!(resource_type, "document" | "main_frame" | "sub_frame") {
+            return None;
+        }
+        let (host, path) = split_host_and_path(url)?;
+        self.entries.iter().find(|e| {
+            e.url_patterns
+                .iter()
+                .any(|pat| pattern_matches_host_path(&host, &path, pat))
+        })
+    }
+}
+
+fn split_host_and_path(url: &str) -> Option<(String, String)> {
+    let idx = url.find("://")?;
+    let after_scheme = &url[idx + 3..];
+    let before_query = after_scheme.split(['?', '#']).next().unwrap_or("");
+    let (authority, path) = match before_query.find('/') {
+        Some(idx) => (&before_query[..idx], &before_query[idx..]),
+        None => (before_query, "/"),
+    };
+    let without_creds = authority.rsplit('@').next()?;
+    let host = if without_creds.starts_with('[') {
+        without_creds.split(']').next()?.trim_start_matches('[')
+    } else {
+        without_creds.split(':').next()?
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some((host.to_ascii_lowercase(), path.to_ascii_lowercase()))
+}
+
+fn pattern_matches_host_path(host: &str, path: &str, pattern: &str) -> bool {
+    let pat = pattern.to_ascii_lowercase();
+    let (pat_host, pat_path) = match pat.find('/') {
+        Some(idx) => (&pat[..idx], &pat[idx..]),
+        None => (pat.as_str(), "/"),
+    };
+    let host_ok = if pat_host.ends_with('.') {
+        host.starts_with(pat_host)
+    } else {
+        host == pat_host
+            || (host.len() > pat_host.len()
+                && host.ends_with(pat_host)
+                && host.as_bytes()[host.len() - pat_host.len() - 1] == b'.')
+    };
+    host_ok && path.starts_with(pat_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_script_surrogates_and_rejects_documents_and_query_spoofing() {
+        let reg = SurrogateRegistry::new();
+        assert_eq!(reg.list().len(), 10);
+
+        let ads = reg.match_url(
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-123",
+            "script",
+        );
+        assert_eq!(ads.map(|e| e.id.as_str()), Some("adsbygoogle"));
+
+        // Never hijack top-level document navigations
+        assert!(reg
+            .match_url("https://getadmiral.com/pricing", "document")
+            .is_none());
+
+        // Never match patterns smuggled inside query parameters of an unrelated host
+        assert!(reg
+            .match_url(
+                "https://example.com/article?ref=https://getadmiral.com/script.js",
+                "script"
+            )
+            .is_none());
+
+        // New surrogates match cleanly
+        assert_eq!(
+            reg.match_url("https://c.amazon-adsystem.com/aax2/apstag.js", "script")
+                .map(|e| e.id.as_str()),
+            Some("amazon_apstag")
+        );
+        assert_eq!(
+            reg.match_url("https://acdn.adnxs.com/prebid/not-for-prod/prebid.js", "script")
+                .map(|e| e.id.as_str()),
+            Some("prebid_js")
+        );
     }
 }

@@ -66,6 +66,17 @@ pub const BLOCKED_AD_DOMAINS: &[&str] = &[
     "3lift.com",
     "sharethrough.com",
     "yieldmo.com",
+    "doubleverify.com",
+    "adsafeprotected.com",
+    "ads-twitter.com",
+    "smartadserver.com",
+    "connatix.com",
+    "adform.net",
+    "33across.com",
+    "sonobi.com",
+    "lijit.com",
+    "turn.com",
+    "gumgum.com",
 ];
 
 pub const BLOCKED_TRACKER_DOMAINS: &[&str] = &[
@@ -94,6 +105,21 @@ pub const BLOCKED_TRACKER_DOMAINS: &[&str] = &[
     "analytics.tiktok.com",
     "tr.snapchat.com",
     "ct.pinterest.com",
+    "parsely.com",
+    "permutive.app",
+    "permutive.com",
+    "analytics.twitter.com",
+    "t.co",
+    "rlcdn.com",
+    "tapad.com",
+    "exelator.com",
+    "sail-horizon.com",
+    "optimizely.com",
+    "zephr.com",
+    "liadm.com",
+    "id5-sync.com",
+    "jwpltx.com",
+    "bugsnag.com",
 ];
 
 pub const BLOCKED_ANTI_ADBLOCK_DOMAINS: &[&str] = &[
@@ -107,7 +133,9 @@ pub const BLOCKED_ANTI_ADBLOCK_DOMAINS: &[&str] = &[
     "detectadblock.com",
 ];
 
-/// 53+ tracking & attribution query parameters stripped inline before requests leave the browser.
+/// Global safe tracking & attribution query parameters stripped inline before requests leave the browser.
+/// Generic short parameters (`si`, `pp`, `feature`, `ved`, `ei`, `oq`, `spm`, etc.) are host-scoped
+/// in `HOST_SCOPED_TRACKING_PARAMS` so they never break unrelated web apps.
 pub const TRACKING_QUERY_PARAMS: &[&str] = &[
     "utm_source",
     "utm_medium",
@@ -129,7 +157,6 @@ pub const TRACKING_QUERY_PARAMS: &[&str] = &[
     "ttclid",
     "igshid",
     "igsh",
-    "si",
     "srsltid",
     "irclickid",
     "cjevent",
@@ -151,23 +178,38 @@ pub const TRACKING_QUERY_PARAMS: &[&str] = &[
     "wickedid",
     "s_cid",
     "rb_clickid",
-    "spm",
     "ref_src",
     "ref_url",
-    "feature",
-    "pp",
-    "ved",
-    "ei",
-    "oq",
-    "gs_lcrp",
-    "sca_esv",
-    "sxsrf",
 ];
+
+/// Host-scoped tracking parameters (only stripped on matching domains to prevent false breakage).
+pub const HOST_SCOPED_TRACKING_PARAMS: &[(&str, &[&str])] = &[
+    ("youtube.com", &["si", "pp", "feature"]),
+    ("youtu.be", &["si", "feature"]),
+    (
+        "google.com",
+        &["ved", "ei", "oq", "gs_lcrp", "sca_esv", "sxsrf"],
+    ),
+    ("aliexpress.com", &["spm"]),
+    ("alibaba.com", &["spm"]),
+    ("taobao.com", &["spm"]),
+];
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FilterLoadStats {
+    pub blocked_domains_added: usize,
+    pub third_party_domains_added: usize,
+    pub exception_domains_added: usize,
+    pub ignored_lines: usize,
+}
 
 pub struct ShieldEngine {
     ad_domains: HashSet<String>,
     tracker_domains: HashSet<String>,
     anti_adblock_domains: HashSet<String>,
+    custom_block_domains: HashSet<String>,
+    custom_third_party_domains: HashSet<String>,
+    custom_allow_domains: HashSet<String>,
     tracking_params: HashSet<String>,
     surrogates: SurrogateRegistry,
 }
@@ -190,12 +232,62 @@ impl ShieldEngine {
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
+            custom_block_domains: HashSet::new(),
+            custom_third_party_domains: HashSet::new(),
+            custom_allow_domains: HashSet::new(),
             tracking_params: TRACKING_QUERY_PARAMS
                 .iter()
                 .map(|s| s.to_ascii_lowercase())
                 .collect(),
             surrogates: SurrogateRegistry::default(),
         }
+    }
+
+    /// Parse and load standard Adblock Plus / EasyList / EasyPrivacy domain rules:
+    /// - `||domain.example^` (block anywhere)
+    /// - `||domain.example^$third-party` (block third-party only)
+    /// - `@@||domain.example^` (exception / allowlist)
+    pub fn load_filter_list(&mut self, rules_text: &str) -> FilterLoadStats {
+        let mut stats = FilterLoadStats::default();
+        for raw_line in rules_text.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('!') || line.starts_with('[') {
+                stats.ignored_lines += 1;
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("@@||") {
+                if let Some(dom) = extract_abp_domain(rest) {
+                    if self.custom_allow_domains.insert(dom) {
+                        stats.exception_domains_added += 1;
+                    }
+                    continue;
+                }
+            }
+            if let Some(rest) = line.strip_prefix("||") {
+                let (dom_part, opts) = match rest.split_once('$') {
+                    Some((d, o)) => (d, o.to_ascii_lowercase()),
+                    None => (rest, String::new()),
+                };
+                if let Some(dom) = extract_abp_domain(dom_part) {
+                    if opts.contains("third-party") || opts.contains("3p") {
+                        if self.custom_third_party_domains.insert(dom) {
+                            stats.third_party_domains_added += 1;
+                        }
+                    } else if self.custom_block_domains.insert(dom) {
+                        stats.blocked_domains_added += 1;
+                    }
+                    continue;
+                }
+            }
+            stats.ignored_lines += 1;
+        }
+        stats
+    }
+
+    pub fn clear_custom_filter_rules(&mut self) {
+        self.custom_block_domains.clear();
+        self.custom_third_party_domains.clear();
+        self.custom_allow_domains.clear();
     }
 
     pub fn surrogates(&self) -> &SurrogateRegistry {
@@ -220,9 +312,26 @@ impl ShieldEngine {
             };
         }
 
+        // 0. Respect custom filter exception rules (`@@||domain^`)
+        if let Some(req_host) = extract_host(&ctx.url) {
+            if self.matches_domain_set(&req_host, &self.custom_allow_domains) {
+                return ShieldDecision {
+                    action: DecisionAction::Allow,
+                    rule_id: Some(format!("filter-allow:{req_host}")),
+                    cleaned_url: None,
+                    surrogate_id: None,
+                    surrogate_mime: None,
+                    surrogate_body: None,
+                    reason_what: format!("Exception allowlist matched {req_host}"),
+                    reason_how: "Allowed by custom @@|| filter exception rule".to_string(),
+                    reason_why: "User or subscription exception rule explicitly allowed this domain.".to_string(),
+                };
+            }
+        }
+
         // 1. Check Fake-Ad Synthetic 200 OK Surrogates first (when enabled)
         if policy.fake_ads_enabled {
-            if let Some(surr) = self.surrogates.match_url(&ctx.url) {
+            if let Some(surr) = self.surrogates.match_url(&ctx.url, &ctx.resource_type) {
                 return ShieldDecision {
                     action: DecisionAction::RedirectSurrogate,
                     rule_id: Some(format!("surrogate:{}", surr.id)),
@@ -296,6 +405,35 @@ impl ShieldEngine {
                         reason_what: format!("Third-party tracker/session-replay script at {req_host}"),
                         reason_how: "Blocked before sending cookies or device telemetry".to_string(),
                         reason_why: "Cross-site behavioral analytics or keystroke/session-replay tracker.".to_string(),
+                    };
+                }
+                if self.matches_domain_set(&req_host, &self.custom_block_domains) {
+                    return ShieldDecision {
+                        action: DecisionAction::Block,
+                        rule_id: Some(format!("custom-filter:{req_host}")),
+                        cleaned_url: None,
+                        surrogate_id: None,
+                        surrogate_mime: None,
+                        surrogate_body: None,
+                        reason_what: format!("Custom filter rule matched {req_host}"),
+                        reason_how: "Blocked by loaded EasyList / custom filter rule".to_string(),
+                        reason_why: "Domain matched a user or subscription Adblock Plus filter rule.".to_string(),
+                    };
+                }
+                let is_third_party = !is_same_site_host(&req_host, &policy.host);
+                if is_third_party
+                    && self.matches_domain_set(&req_host, &self.custom_third_party_domains)
+                {
+                    return ShieldDecision {
+                        action: DecisionAction::Block,
+                        rule_id: Some(format!("custom-filter-3p:{req_host}")),
+                        cleaned_url: None,
+                        surrogate_id: None,
+                        surrogate_mime: None,
+                        surrogate_body: None,
+                        reason_what: format!("Third-party filter rule matched {req_host}"),
+                        reason_how: "Blocked third-party request via loaded filter list".to_string(),
+                        reason_why: "Third-party domain matched an EasyList/EasyPrivacy $third-party rule.".to_string(),
                     };
                 }
             }
@@ -397,6 +535,7 @@ impl ShieldEngine {
         let base = &before_hash[..q_idx];
         let query = &before_hash[q_idx + 1..];
 
+        let url_host = extract_host(url).unwrap_or_default();
         let mut kept: Vec<&str> = Vec::new();
         let mut removed: Vec<String> = Vec::new();
 
@@ -406,7 +545,10 @@ impl ShieldEngine {
             }
             let key = pair.split('=').next().unwrap_or("");
             let key_lower = key.to_ascii_lowercase();
-            if self.tracking_params.contains(&key_lower) {
+            let is_host_scoped = HOST_SCOPED_TRACKING_PARAMS.iter().any(|(dom, params)| {
+                host_matches_domain(&url_host, dom) && params.contains(&key_lower.as_str())
+            });
+            if self.tracking_params.contains(&key_lower) || is_host_scoped {
                 removed.push(key.to_string());
             } else {
                 kept.push(pair);
@@ -472,6 +614,32 @@ fn hex_val(b: u8) -> Option<u8> {
         b'A'..=b'F' => Some(b - b'A' + 10),
         _ => None,
     }
+}
+
+fn extract_abp_domain(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_end_matches('^')
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('*') || !trimmed.contains('.') {
+        return None;
+    }
+    Some(trimmed)
+}
+
+fn host_matches_domain(host: &str, domain: &str) -> bool {
+    host == domain
+        || (host.len() > domain.len()
+            && host.ends_with(domain)
+            && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
+}
+
+fn is_same_site_host(a: &str, b: &str) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    host_matches_domain(a, b) || host_matches_domain(b, a)
 }
 
 pub fn extract_host(url: &str) -> Option<String> {
@@ -590,5 +758,95 @@ mod tests {
             &cfg,
         );
         assert_eq!(d.action, DecisionAction::Allow);
+    }
+
+    #[test]
+    fn host_scoped_params_do_not_break_unrelated_apps() {
+        let engine = ShieldEngine::new();
+        let cfg = ModuleConfig::default();
+
+        // `si` and `feature` on YouTube ARE stripped
+        let yt = engine.evaluate(
+            &RequestContext {
+                url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=track123&feature=share".into(),
+                page_host: "www.youtube.com".into(),
+                resource_type: "document".into(),
+            },
+            &cfg,
+        );
+        assert_eq!(yt.action, DecisionAction::AllowCleanedUrl);
+        assert_eq!(
+            yt.cleaned_url.as_deref(),
+            Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        );
+
+        // `si`, `pp`, `feature` on an unrelated app are PRESERVED
+        let app = engine.evaluate(
+            &RequestContext {
+                url: "https://shop.example.com/search?q=shoes&pp=2&feature=dark&si=42".into(),
+                page_host: "shop.example.com".into(),
+                resource_type: "document".into(),
+            },
+            &cfg,
+        );
+        assert_eq!(app.action, DecisionAction::Allow);
+    }
+
+    #[test]
+    fn loads_abp_filter_list_with_third_party_and_exceptions() {
+        let mut engine = ShieldEngine::new();
+        let stats = engine.load_filter_list(
+            "! Custom EasyList sample\n\
+             ||evil-tracker.test^\n\
+             ||thirdparty-only.test^$third-party\n\
+             @@||allowed-partner.test^\n",
+        );
+        assert_eq!(stats.blocked_domains_added, 1);
+        assert_eq!(stats.third_party_domains_added, 1);
+        assert_eq!(stats.exception_domains_added, 1);
+
+        let cfg = ModuleConfig::default();
+
+        let d1 = engine.evaluate(
+            &RequestContext {
+                url: "https://cdn.evil-tracker.test/a.js".into(),
+                page_host: "news.example.com".into(),
+                resource_type: "script".into(),
+            },
+            &cfg,
+        );
+        assert_eq!(d1.action, DecisionAction::Block);
+
+        // Third-party rule blocks on foreign page, allows on first-party
+        let d_3p = engine.evaluate(
+            &RequestContext {
+                url: "https://thirdparty-only.test/p.js".into(),
+                page_host: "news.example.com".into(),
+                resource_type: "script".into(),
+            },
+            &cfg,
+        );
+        assert_eq!(d_3p.action, DecisionAction::Block);
+
+        let d_1p = engine.evaluate(
+            &RequestContext {
+                url: "https://thirdparty-only.test/p.js".into(),
+                page_host: "thirdparty-only.test".into(),
+                resource_type: "script".into(),
+            },
+            &cfg,
+        );
+        assert_eq!(d_1p.action, DecisionAction::Allow);
+
+        // Exception overrides blocking
+        let d_allow = engine.evaluate(
+            &RequestContext {
+                url: "https://allowed-partner.test/sdk.js".into(),
+                page_host: "news.example.com".into(),
+                resource_type: "script".into(),
+            },
+            &cfg,
+        );
+        assert_eq!(d_allow.action, DecisionAction::Allow);
     }
 }

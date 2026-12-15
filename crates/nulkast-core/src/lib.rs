@@ -14,6 +14,6 @@ pub mod shield;
 pub mod surrogates;
 
 pub use analytics::{AnalyticsEvent, AnalyticsStore, EventCategory, EventSummary};
-pub use config::{EffectiveSitePolicy, ModuleConfig, SiteOverride};
-pub use shield::{DecisionAction, RequestContext, ShieldDecision, ShieldEngine};
+pub use config::{CookieConsentMode, EffectiveSitePolicy, ModuleConfig, SiteOverride};
+pub use shield::{DecisionAction, FilterLoadStats, RequestContext, ShieldDecision, ShieldEngine};
 pub use surrogates::{SurrogateEntry, SurrogateKind, SurrogateRegistry};
