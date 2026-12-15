@@ -10,7 +10,7 @@ enable_write_tools: true
 enable_mcp_tools: false
 enable_subagent_tools: false
 version: "1.0.0"
-last_updated: "2026-12-14"
+last_updated: "2026-12-15"
 ---
 
 # NulKast Browser — Surrogate & Anti-Adblock Defuser Agent

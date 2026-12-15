@@ -46,6 +46,55 @@ pub fn compile_cromite_filter_list() -> String {
     out
 }
 
+/// Generates a Manifest V3 `declarativeNetRequest` static ruleset JSON (`dnr-rules.json`)
+/// from the Rust core blocklists so Windows/Linux Cromite blocks ad/tracker/anti-adblock
+/// domains natively at the network layer and reports every hit to Threat Radar & X-Ray Analytics.
+pub fn compile_mv3_dnr_rules_json() -> String {
+    let mut rules: Vec<serde_json::Value> = Vec::new();
+    let mut id: u32 = 1;
+
+    for d in BLOCKED_ANTI_ADBLOCK_DOMAINS {
+        rules.push(serde_json::json!({
+            "id": id,
+            "priority": 2,
+            "action": { "type": "block" },
+            "condition": {
+                "urlFilter": format!("||{d}^"),
+                "domainType": "thirdParty"
+            }
+        }));
+        id += 1;
+    }
+
+    for d in BLOCKED_AD_DOMAINS {
+        rules.push(serde_json::json!({
+            "id": id,
+            "priority": 1,
+            "action": { "type": "block" },
+            "condition": {
+                "urlFilter": format!("||{d}^"),
+                "domainType": "thirdParty"
+            }
+        }));
+        id += 1;
+    }
+
+    for d in BLOCKED_TRACKER_DOMAINS {
+        rules.push(serde_json::json!({
+            "id": id,
+            "priority": 1,
+            "action": { "type": "block" },
+            "condition": {
+                "urlFilter": format!("||{d}^"),
+                "domainType": "thirdParty"
+            }
+        }));
+        id += 1;
+    }
+
+    serde_json::to_string_pretty(&rules).unwrap_or_else(|_| "[]".into())
+}
+
 /// Generates the self-contained, toggleable `DocumentStart` UserScript (`nulkast-shield.user.js`).
 /// Runs 100% inside the browser (zero localhost daemon required) — stores per-site toggles and
 /// plain-English What/How/Why X-Ray logs in browser storage, and works identically in:
@@ -217,6 +266,11 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
         root.localStorage.setItem(STORAGE_KEY_EVENTS, JSON.stringify(xrayEvents.slice(0, 100)));
       }}
     }} catch (_) {{}}
+    try {{
+      if (typeof root.dispatchEvent === 'function' && typeof root.CustomEvent === 'function') {{
+        root.dispatchEvent(new root.CustomEvent('nulkast-xray-event', {{ detail: evt }}));
+      }}
+    }} catch (_) {{}}
   }}
 
   const host = getHost();
@@ -274,6 +328,19 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
       return cur;
     }}
   }};
+
+  // Listen for live config updates pushed by the MV3 isolated-world bridge
+  try {{
+    if (typeof root.addEventListener === 'function') {{
+      root.addEventListener('nulkast-config-sync', function(ev) {{
+        if (!ev || !ev.detail || typeof ev.detail !== 'object') return;
+        const incoming = ev.detail;
+        if (incoming.site_overrides && typeof incoming.site_overrides === 'object') {{
+          try {{ root.localStorage.setItem(STORAGE_KEY_OVERRIDES, JSON.stringify(incoming.site_overrides)); }} catch (_) {{}}
+        }}
+      }});
+    }}
+  }} catch (_) {{}}
 
   if (policy.compat_mode) {{
     return;

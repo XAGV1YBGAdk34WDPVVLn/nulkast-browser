@@ -1,9 +1,44 @@
 {
   "manifest_version": 3,
-  "name": "NulKast Browser New Tab & Hub",
+  "name": "NulKast Browser Shield, New Tab & Threat Radar",
   "version": "0.2.0",
-  "description": "Zero-bloat, zero-telemetry NulKast New Tab Page, Shield Config & X-Ray Analytics Hub.",
+  "description": "Zero-bloat, zero-telemetry NulKast New Tab Page, Live Network Shield, Fake-Ad Surrogates & Threat Radar.",
+  "permissions": [
+    "storage",
+    "declarativeNetRequest",
+    "declarativeNetRequestFeedback"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "chrome_url_overrides": {
     "newtab": "index.html"
-  }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "nulkast_core_shield",
+        "enabled": true,
+        "path": "dnr-rules.json"
+      }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["nulkast-shield.user.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
 }

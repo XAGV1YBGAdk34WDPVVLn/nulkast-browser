@@ -30,6 +30,15 @@ const DEFAULT_CONFIG = {
 
 const STORAGE_CFG = '__nulkast_webui_config_v1';
 const STORAGE_EVT = '__nulkast_xray_events_v1';
+const EXT_STORAGE_CFG = 'nk_config';
+const EXT_STORAGE_EVT = 'nk_events';
+
+function hasExtensionStorage() {
+  return typeof window !== 'undefined'
+    && window.chrome
+    && window.chrome.storage
+    && window.chrome.storage.local;
+}
 
 // Lightweight promise bridge for Chromium WebUIMessageHandler (`chrome.send` / `cr.webUIResponse`)
 const pendingWebUICallbacks = new Map();
@@ -116,6 +125,7 @@ export const store = {
   mode() {
     if (window.nulkastMojo) return 'chromium-webui-mojo';
     if (hasChromeWebUIBridge()) return 'chromium-webui-sqlite';
+    if (hasExtensionStorage()) return 'chromium-mv3-extension';
     return 'browser-local-profile';
   },
 
@@ -127,6 +137,12 @@ export const store = {
       try {
         const res = await sendWebUIMessage('nulkastGetConfig');
         return Object.assign({}, DEFAULT_CONFIG, res || {});
+      } catch (_) {}
+    }
+    if (hasExtensionStorage()) {
+      try {
+        const res = await chrome.storage.local.get([EXT_STORAGE_CFG]);
+        return Object.assign({}, DEFAULT_CONFIG, res[EXT_STORAGE_CFG] || {});
       } catch (_) {}
     }
     try {
@@ -145,6 +161,12 @@ export const store = {
     if (hasChromeWebUIBridge()) {
       try {
         await sendWebUIMessage('nulkastSetConfig', [cfg]);
+        return;
+      } catch (_) {}
+    }
+    if (hasExtensionStorage()) {
+      try {
+        await chrome.storage.local.set({ [EXT_STORAGE_CFG]: cfg });
         return;
       } catch (_) {}
     }
@@ -174,12 +196,32 @@ export const store = {
         return (res && Array.isArray(res.recent)) ? res.recent : [];
       } catch (_) {}
     }
+    if (hasExtensionStorage()) {
+      try {
+        const res = await chrome.storage.local.get([EXT_STORAGE_EVT]);
+        return Array.isArray(res[EXT_STORAGE_EVT]) ? res[EXT_STORAGE_EVT] : [];
+      } catch (_) {}
+    }
     try {
       const raw = localStorage.getItem(STORAGE_EVT);
       return raw ? JSON.parse(raw) : [];
     } catch (_) {
       return [];
     }
+  },
+
+  async appendEvents(newEvents) {
+    const existing = await this.loadEvents();
+    const merged = newEvents.concat(existing).slice(0, 500);
+    if (hasExtensionStorage()) {
+      try {
+        await chrome.storage.local.set({ [EXT_STORAGE_EVT]: merged });
+        return;
+      } catch (_) {}
+    }
+    try {
+      localStorage.setItem(STORAGE_EVT, JSON.stringify(merged));
+    } catch (_) {}
   },
 
   async clearEvents() {
@@ -190,6 +232,12 @@ export const store = {
     if (hasChromeWebUIBridge()) {
       try {
         await sendWebUIMessage('nulkastClearEvents');
+        return;
+      } catch (_) {}
+    }
+    if (hasExtensionStorage()) {
+      try {
+        await chrome.storage.local.remove([EXT_STORAGE_EVT]);
         return;
       } catch (_) {}
     }
@@ -232,3 +280,11 @@ async function render() {
 
 window.addEventListener('hashchange', render);
 window.addEventListener('DOMContentLoaded', render);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    const r = currentRoute();
+    if (r === 'newtab' || r === 'radar' || r === 'analytics') {
+      render();
+    }
+  }
+});

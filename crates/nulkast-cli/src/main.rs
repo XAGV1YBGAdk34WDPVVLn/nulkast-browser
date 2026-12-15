@@ -142,15 +142,22 @@ fn cmd_package_all(out_root: &Path) -> std::io::Result<()> {
     }
 
     // Bundle zero-CDN chrome://nulkast Hub WebUI into each platform package
-    // Also generate a zero-CORS single-file `nulkast-hub.html` so it opens cleanly via file://
-    // in signed Cromite builds without needing any localhost HTTP server.
+    // Also generate a zero-CORS single-file `nulkast-hub.html` and MV3 DNR ruleset +
+    // content script inside `webui/` so `--load-extension=.../webui` provides live
+    // network blocking, in-page shield injection, and real-time Threat Radar telemetry.
     let webui_src = PathBuf::from("webui");
     if webui_src.exists() {
         let single_html = build_single_file_hub_html(&webui_src)?;
+        let dnr_json = compiler::compile_mv3_dnr_rules_json();
         for target in ["windows", "linux", "android"] {
             let webui_dst = out_root.join(target).join("webui");
             copy_dir_recursive(&webui_src, &webui_dst)?;
             fs::write(webui_dst.join("nulkast-hub.html"), &single_html)?;
+            fs::write(webui_dst.join("dnr-rules.json"), &dnr_json)?;
+            fs::copy(
+                standalone.join("nulkast-shield.user.js"),
+                webui_dst.join("nulkast-shield.user.js"),
+            )?;
         }
     }
 

@@ -342,11 +342,15 @@ export const radarView = {
     simBtn.className = 'nk-btn';
     simBtn.textContent = 'Simulate Hostile Sites';
     simBtn.addEventListener('click', async () => {
-      try {
-        const existing = await store.loadEvents();
-        const merged = buildSimulatedEvents().concat(existing).slice(0, 200);
-        localStorage.setItem('__nulkast_xray_events_v1', JSON.stringify(merged));
-      } catch (_) {}
+      if (typeof store.appendEvents === 'function') {
+        await store.appendEvents(buildSimulatedEvents());
+      } else {
+        try {
+          const existing = await store.loadEvents();
+          const merged = buildSimulatedEvents().concat(existing).slice(0, 200);
+          localStorage.setItem('__nulkast_xray_events_v1', JSON.stringify(merged));
+        } catch (_) {}
+      }
       root.innerHTML = '';
       await radarView.render(root, { store, navigate });
     });
