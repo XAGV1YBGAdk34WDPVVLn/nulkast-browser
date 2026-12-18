@@ -262,6 +262,7 @@ async function render() {
   const root = document.getElementById('nk-view-root');
   const badge = document.getElementById('nk-transport-badge');
 
+  document.body.dataset.view = routeId;
   badge.textContent = `Transport: ${store.mode()}`;
 
   nav.innerHTML = '';
@@ -278,13 +279,35 @@ async function render() {
   await active.render(root, { store, navigate, registry: VIEW_REGISTRY });
 }
 
+function isTypingInFormField() {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = String(el.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
 window.addEventListener('hashchange', render);
 window.addEventListener('DOMContentLoaded', render);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
+  if (document.visibilityState === 'visible' && !isTypingInFormField()) {
     const r = currentRoute();
     if (r === 'newtab' || r === 'radar' || r === 'analytics') {
       render();
     }
   }
 });
+
+if (typeof window !== 'undefined' && window.chrome && window.chrome.storage && window.chrome.storage.onChanged) {
+  let liveRefreshTimer = null;
+  window.chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || (!changes[EXT_STORAGE_EVT] && !changes[EXT_STORAGE_CFG])) return;
+    if (document.visibilityState !== 'visible' || isTypingInFormField()) return;
+    const r = currentRoute();
+    if (r !== 'newtab' && r !== 'radar' && r !== 'analytics') return;
+    if (liveRefreshTimer) clearTimeout(liveRefreshTimer);
+    liveRefreshTimer = setTimeout(() => {
+      liveRefreshTimer = null;
+      if (!isTypingInFormField()) render();
+    }, 450);
+  });
+}

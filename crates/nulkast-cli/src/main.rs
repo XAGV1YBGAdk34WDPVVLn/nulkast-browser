@@ -218,21 +218,28 @@ fn build_single_file_hub_html(webui_dir: &Path) -> std::io::Result<String> {
 </head>
 <body>
   <header class="nk-topbar">
-    <div class="nk-brand">
-      <span class="nk-logo">NK</span>
-      <div>
-        <h1>NulKast Browser Hub</h1>
-        <p class="nk-sub">Modular Privacy, Fake-Ad &amp; Performance Hub · 100% Local Profile (Zero Server)</p>
+    <div class="nk-topbar-inner">
+      <div class="nk-brand">
+        <span class="nk-logo" aria-hidden="true">NK</span>
+        <div class="nk-brand-text">
+          <div class="nk-brand-row">
+            <h1>NulKast</h1>
+            <span class="nk-brand-tag">LOCAL</span>
+          </div>
+          <p class="nk-sub">Zero-Telemetry Privacy Shield &amp; Start Hub</p>
+        </div>
       </div>
+      <nav id="nk-nav" class="nk-nav" aria-label="NulKast views"></nav>
     </div>
-    <nav id="nk-nav" class="nk-nav" aria-label="NulKast views"></nav>
   </header>
 
   <main id="nk-view-root" class="nk-main"></main>
 
   <footer class="nk-footer">
-    <span>NulKast Browser · Zero Telemetry · Zero Cloud Sync · Google Vault Compatible</span>
-    <span id="nk-transport-badge" class="nk-badge"></span>
+    <div class="nk-footer-inner">
+      <span>NulKast Browser · Zero Telemetry · Zero Cloud Sync · Google Vault Ready</span>
+      <span id="nk-transport-badge" class="nk-badge"></span>
+    </div>
   </footer>
 
   <script>
