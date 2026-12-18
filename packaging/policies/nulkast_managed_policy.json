@@ -31,6 +31,7 @@
   "CookiesAllowedForUrls": [
     "https://accounts.google.com",
     "https://mail.google.com",
+    "https://chat.google.com",
     "https://drive.google.com",
     "https://photos.google.com",
     "https://docs.google.com",

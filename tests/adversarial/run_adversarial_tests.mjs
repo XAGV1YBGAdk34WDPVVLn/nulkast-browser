@@ -326,12 +326,35 @@ async function runTests() {
   assert.equal(cleanBait.offsetHeight, 0, 'Compat mode must not spoof DOM geometry');
   console.log('[PASS] Per-site Clean Compatibility Mode & parent-domain inheritance verified.');
 
-  // 3. Google Vault relaxation (drive.google.com keeps Shield ON, relaxes fingerprint farbling)
+  // 3. Google Vault relaxation (drive.google.com & chat.google.com keep Shield ON, relax fingerprint farbling)
   const driveWin = createMockWindow('drive.google.com');
   assert.equal(driveWin.__NULKAST_RUNTIME__.policy.is_google_vault_origin, true);
   assert.equal(driveWin.__NULKAST_RUNTIME__.policy.shield_enabled, true);
   assert.equal(driveWin.__NULKAST_RUNTIME__.policy.fingerprint_noise_enabled, false);
-  console.log('[PASS] Google Vault fingerprint-noise relaxation verified.');
+
+  const chatWin = createMockWindow('chat.google.com');
+  assert.equal(chatWin.__NULKAST_RUNTIME__.policy.is_google_vault_origin, true);
+  assert.equal(chatWin.__NULKAST_RUNTIME__.policy.fingerprint_noise_enabled, false);
+
+  // 3b. Gmail / Google Chat zero-leak telemetry surrogate + signaler-pa real-time push allowance
+  const mailWin = createMockWindow('mail.google.com');
+  const logFetchRes = await mailWin.fetch('https://play.google.com/log?format=json&hasfast=true');
+  assert.equal(logFetchRes.status, 200, 'play.google.com/log fetch must return synthetic 200 OK');
+  const logBody = await logFetchRes.text();
+  assert.ok(logBody.includes('nextRequestWaitMillis'), 'play.google.com/log surrogate must return valid Clearcut JSON');
+  assert.equal(mailWin._metrics().outboundFetchCalls, 0, 'play.google.com/log fetch must leak 0 bytes');
+
+  const logBeaconOk = mailWin.navigator.sendBeacon('https://play.google.com/log?format=json', 'telemetry');
+  assert.equal(logBeaconOk, true, 'Blocked play.google.com/log beacon must return true');
+  assert.equal(mailWin._metrics().outboundBeaconCalls, 0, 'play.google.com/log beacon must leak 0 bytes');
+
+  const signalerOk = mailWin.navigator.sendBeacon(
+    'https://signaler-pa.clients6.google.com/punctual/multi-watch/channel?VER=8',
+    'push-state'
+  );
+  assert.equal(signalerOk, true, 'Google Vault signaler-pa channel beacon must succeed');
+  assert.equal(mailWin._metrics().outboundBeaconCalls, 1, 'Google Vault signaler-pa channel beacon must pass through');
+  console.log('[PASS] Google Vault & Gmail/Chat zero-leak telemetry surrogate verified.');
 
   // 4. Per-site Cookie Consent FULL override
   const fullCookieWin = createMockWindow('shop.example.org', {

@@ -43,6 +43,11 @@ pub fn compile_cromite_filter_list() -> String {
         }
     }
 
+    out.push_str("\n! === Google Vault Functional Chat Exceptions (counter aggressive third-party lists while keeping play.google.com/log & ads blocked) ===\n");
+    out.push_str("@@||clients4.google.com^$domain=mail.google.com|chat.google.com\n");
+    out.push_str("@@||peoplestack-pa.clients6.google.com^$domain=mail.google.com|chat.google.com\n");
+    out.push_str("@@||peoplestack-pa.googleapis.com^$domain=mail.google.com|chat.google.com\n");
+
     out
 }
 
@@ -140,6 +145,8 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
   ];
 
   const BAIT_CLASS_RE = /\b(adsbox|ad-banner|pub_300x250|pub_728x90|textad|ad-slot|adsense|ad_unit|sponsored-ad)\b/i;
+  const GOOGLE_LOG_SURROGATE_RE = /^https?:\/\/play\.google\.com\/log\b/i;
+  const GOOGLE_VAULT_SIGNALER_HOSTS = {{ 'signaler-pa.clients6.google.com': true }};
 
   function getHost() {{
     try {{
@@ -351,6 +358,10 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     return AD_CANARY_PATTERNS.some(function(p) {{ return s.indexOf(p) !== -1; }});
   }}
 
+  function isGoogleTelemetryLog(url) {{
+    return GOOGLE_LOG_SURROGATE_RE.test(String(url || ''));
+  }}
+
   // =========================================================================
   // MODULE 2A: Fake-Ad SDK Globals & Anti-Adblock Defuser
   // =========================================================================
@@ -398,6 +409,30 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     const nativeFetch = root.fetch.bind(root);
     root.fetch = function(input, init) {{
       const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (policy.block_beacons_and_pings && isGoogleTelemetryLog(url)) {{
+        logXray(
+          'data_leak_blocked',
+          'fetch() telemetry log to ' + url,
+          'Returned synthetic 200 OK Clearcut JSON locally (0 bytes sent)',
+          'Google web apps (Gmail/Chat) post behavioral click/UI logs to play.google.com/log; returning a local 200 OK JSON stub keeps UI handlers working without leaking telemetry.',
+          2048
+        );
+        const body = '{{"nextRequestWaitMillis":"-1"}}';
+        if (typeof root.Response === 'function') {{
+          return Promise.resolve(new root.Response(body, {{
+            status: 200,
+            statusText: 'OK',
+            headers: {{ 'content-type': 'application/json' }}
+          }}));
+        }}
+        return Promise.resolve({{
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          text: function() {{ return Promise.resolve(body); }},
+          json: function() {{ return Promise.resolve({{ nextRequestWaitMillis: '-1' }}); }}
+        }});
+      }}
       if (matchesCanary(url)) {{
         logXray(
           'fake_ad_surrogate',
@@ -432,9 +467,35 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     if (typeof origOpen === 'function' && typeof origSend === 'function') {{
       xhrProto.open = function(method, url) {{
         this.__nkCanaryUrl = matchesCanary(url) ? String(url) : null;
+        this.__nkTelemetryLogUrl = (policy.block_beacons_and_pings && isGoogleTelemetryLog(url)) ? String(url) : null;
         return origOpen.apply(this, arguments);
       }};
       xhrProto.send = function() {{
+        if (this.__nkTelemetryLogUrl) {{
+          const targetUrl = this.__nkTelemetryLogUrl;
+          const body = '{{"nextRequestWaitMillis":"-1"}}';
+          logXray(
+            'data_leak_blocked',
+            'XMLHttpRequest telemetry log to ' + targetUrl,
+            'Dispatched synthetic 200 OK Clearcut JSON locally (0 bytes sent)',
+            'Google web apps post behavioral telemetry to play.google.com/log; returning a local 200 OK JSON stub prevents UI stalls while leaking zero data.',
+            2048
+          );
+          const self = this;
+          try {{
+            Object.defineProperty(self, 'readyState', {{ value: 4, configurable: true }});
+            Object.defineProperty(self, 'status', {{ value: 200, configurable: true }});
+            Object.defineProperty(self, 'statusText', {{ value: 'OK', configurable: true }});
+            Object.defineProperty(self, 'responseText', {{ value: body, configurable: true }});
+            Object.defineProperty(self, 'response', {{ value: body, configurable: true }});
+          }} catch (_) {{}}
+          setTimeout(function() {{
+            try {{ if (typeof self.onreadystatechange === 'function') self.onreadystatechange(); }} catch (_) {{}}
+            try {{ if (typeof self.onload === 'function') self.onload({{ target: self }}); }} catch (_) {{}}
+            try {{ if (typeof self.dispatchEvent === 'function' && typeof root.Event === 'function') self.dispatchEvent(new root.Event('load')); }} catch (_) {{}}
+          }}, 0);
+          return;
+        }}
         if (this.__nkCanaryUrl) {{
           const targetUrl = this.__nkCanaryUrl;
           logXray(
@@ -464,11 +525,13 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     }}
   }}
 
+  const isSubframe = (function() {{ try {{ return root.self !== root.top; }} catch (_) {{ return true; }} }})();
+
   // =========================================================================
   // MODULE 2C: Bait <div> Dimension Spoofing (offsetHeight / clientHeight /
   //            getBoundingClientRect / getComputedStyle)
   // =========================================================================
-  if (policy.spoof_bait_elements && root.HTMLElement && root.HTMLElement.prototype) {{
+  if (policy.spoof_bait_elements && !policy.is_google_vault_origin && root.HTMLElement && root.HTMLElement.prototype) {{
     const isBaitEl = function(el) {{
       return !!(el && el.className && BAIT_CLASS_RE.test(String(el.className)));
     }};
@@ -550,7 +613,7 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
   // MODULE 2D: Overlay, Scroll-Lock & Blur Killer (+ Obfuscated Admiral /
   //            Fixed-Overlay Text Heuristic + MutationObserver)
   // =========================================================================
-  if (policy.kill_adblock_overlays && root.document) {{
+  if (policy.kill_adblock_overlays && !policy.is_google_vault_origin && !isSubframe && root.document) {{
     const ADBLOCK_TEXT_RE = /(currently using an ad\s?blocker|we noticed\s+(?:that\s+)?you.?re[\s\S]{{0,40}}ad\s?blocker|turn off your ad\s?blocker|disable your ad\s?blocker|removing the ad\s?blocker|powered by\s+admiral|allow ads on\s)/i;
     const CONTINUE_BTN_RE = /^(continue to site|continue without|no thanks|dismiss|close)$/i;
 
@@ -648,12 +711,17 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
     root.navigator.sendBeacon = function(url, data) {{
       const s = String(url || '');
       let isCrossOrigin = false;
+      let targetHost = '';
       try {{
         if (root.URL && root.location && root.location.href) {{
           const parsed = new root.URL(s, root.location.href);
-          isCrossOrigin = parsed.hostname.toLowerCase() !== host;
+          targetHost = parsed.hostname.toLowerCase();
+          isCrossOrigin = targetHost !== host;
         }}
       }} catch (_) {{}}
+      if (policy.is_google_vault_origin && GOOGLE_VAULT_SIGNALER_HOSTS[targetHost] && !BEACON_PATH_RE.test(s)) {{
+        return nativeBeacon(url, data);
+      }}
       if (isCrossOrigin || BEACON_PATH_RE.test(s)) {{
         logXray(
           'data_leak_blocked',
@@ -799,6 +867,7 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
             height: r.height
           }});
         }}
+        out.item = function(idx) {{ return this[idx] || null; }};
         return out;
       }};
     }}
@@ -857,7 +926,7 @@ pub fn compile_document_start_userscript(default_cfg: &ModuleConfig) -> String {
   // MODULE 2E: Auto Cookie-Consent Banner Handler (NO / MINIMUM / FULL / OFF)
   //            Tracks every auto-handled site so user can override per-domain
   // =========================================================================
-  if (policy.cookie_consent_mode && policy.cookie_consent_mode !== 'off') {{
+  if (policy.cookie_consent_mode && policy.cookie_consent_mode !== 'off' && !policy.is_google_vault_origin && !isSubframe) {{
     const cmode = policy.cookie_consent_mode;
 
     // Broadcast Global Privacy Control (GPC) when mode is NO (reject_all) or MINIMUM
@@ -1016,6 +1085,8 @@ mod tests {
         assert!(fl.contains("*$removeparam=fbclid\n"));
         assert!(fl.contains("*$removeparam=si,domain=youtube.com\n"));
         assert!(!fl.contains("*$removeparam=si\n"));
+        assert!(fl.contains("@@||clients4.google.com^$domain=mail.google.com|chat.google.com\n"));
+        assert!(fl.contains("@@||peoplestack-pa.clients6.google.com^$domain=mail.google.com|chat.google.com\n"));
     }
 
     #[test]
@@ -1025,6 +1096,9 @@ mod tests {
         assert!(js.contains("AudioBuffer"));
         assert!(js.contains("getClientRects"));
         assert!(js.contains("GOOGLE_VAULT_DOMAINS"));
+        assert!(js.contains("chat.google.com"));
+        assert!(js.contains("play\\.google\\.com\\/log"));
+        assert!(js.contains("signaler-pa.clients6.google.com"));
         assert!(js.contains("toggleCompatMode"));
     }
 }

@@ -85,13 +85,39 @@ if (Test-Path $LocalStatePath) {
     '{"dns_over_https":{"mode":"off","templates":""}}' | Set-Content -Path $LocalStatePath -Encoding UTF8
 }
 $WebUiDir = Join-Path $InstallDir "webui"
+$AdBlockerDir = Join-Path $InstallDir "adblocker"
+$ExtPaths = if (Test-Path (Join-Path $AdBlockerDir "manifest.json")) { "$WebUiDir,$AdBlockerDir" } else { $WebUiDir }
+
+# Seed native browser preferences (no extension hacks):
+# - Disable Cromite's built-in adblocker so NulKast Shield + NulKast-Block own all filtering without badblock_lite conflicts
+# - Set history.expire_days_threshold = 65535 ("Keep forever") to short-circuit Cromite v153 Issue #3056 history expirer bug
+# - Set session.restore_on_startup = 1 ("Continue where you left off") so open tabs survive restarts
+$PrefsPath = Join-Path $ProfileDir "Default\Preferences"
+if (Test-Path $PrefsPath) {
+    try {
+        $prefs = Get-Content -Path $PrefsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($prefs.filtering -and $prefs.filtering.configurations -and $prefs.filtering.configurations.adblock) {
+            $prefs.filtering.configurations.adblock.enabled = $false
+        }
+        if (-not $prefs.history) {
+            $prefs | Add-Member -NotePropertyName "history" -NotePropertyValue ([PSCustomObject]@{}) -Force
+        }
+        $prefs.history | Add-Member -NotePropertyName "expire_days_threshold" -NotePropertyValue 65535 -Force
+        $prefs.history | Add-Member -NotePropertyName "saving_disabled" -NotePropertyValue $false -Force
+        if (-not $prefs.session) {
+            $prefs | Add-Member -NotePropertyName "session" -NotePropertyValue ([PSCustomObject]@{}) -Force
+        }
+        $prefs.session | Add-Member -NotePropertyName "restore_on_startup" -NotePropertyValue 1 -Force
+        ($prefs | ConvertTo-Json -Depth 32 -Compress) | Set-Content -Path $PrefsPath -Encoding UTF8
+    } catch {}
+}
 
 $HardenedArgs = @(
     "--user-data-dir=`"$ProfileDir`"",
-    "--load-extension=`"$WebUiDir`"",
+    "--load-extension=`"$ExtPaths`"",
     "--disable-background-networking",
     "--disable-sync",
-    "--disable-features=PrivacySandboxSettings4,InterestFeedContentSuggestions,OptimizationHints,MediaRouter",
+    "--disable-features=PrivacySandboxSettings4,InterestFeedContentSuggestions,OptimizationHints,MediaRouter,DocumentIsolationPolicy,StrictOriginIsolation",
     "--enable-features=HighEfficiencyModeAvailable,BatterySaverModeAvailable",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--no-first-run"

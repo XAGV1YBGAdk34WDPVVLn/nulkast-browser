@@ -118,6 +118,8 @@ pub struct EffectiveSitePolicy {
 pub const GOOGLE_VAULT_DOMAINS: &[&str] = &[
     "accounts.google.com",
     "mail.google.com",
+    "chat.google.com",
+    "ogs.google.com",
     "drive.google.com",
     "photos.google.com",
     "docs.google.com",
@@ -314,6 +316,11 @@ mod tests {
         assert!(drive.is_google_vault_origin);
         assert!(drive.shield_enabled);
         assert!(!drive.fingerprint_noise_enabled);
+
+        let chat = cfg.resolve_for_host("chat.google.com");
+        assert!(chat.is_google_vault_origin);
+        assert!(chat.shield_enabled);
+        assert!(!chat.fingerprint_noise_enabled);
 
         let news = cfg.resolve_for_host("example-news.com");
         assert!(!news.is_google_vault_origin);

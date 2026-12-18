@@ -28,3 +28,8 @@ Whenever a real website triggers *"Turn off your ad blocker"* or breaks under a 
 2. Add the minimal surgical surrogate/defuser or per-site compatibility rule to `crates/nulkast-core/src/surrogates.rs`.
 3. Add a deterministic reproduction test in `tests/adversarial/run_adversarial_tests.mjs` and verify with `make lab-test`.
 4. Record the vendor pattern and fix here.
+
+### Recorded Real-World Fixes
+- **Gmail Integrated Google Chat (`mail.google.com` / `chat.google.com`):**
+  - *Root causes:* (1) Cromite's default `badblock_lite.txt` hard-blocks `clients4.google.com` and `peoplestack-pa.{clients6,googleapis}.com` (contact/roster resolution) plus `play.google.com/log` (`ERR_BLOCKED_BY_CLIENT`); (2) `nulkast-shield.user.js`'s `sendBeacon` cross-origin check dropped `signaler-pa.clients6.google.com/punctual/multi-watch/channel` (real-time Chat/Mail watch channel); (3) `chat.google.com` was missing from `GOOGLE_VAULT_DOMAINS` and `CookiesAllowedForUrls`.
+  - *Zero-leak fix:* Added `chat.google.com` to `GOOGLE_VAULT_DOMAINS` + `CookiesAllowedForUrls`; intercepted `fetch`/`XHR` to `play.google.com/log` with a synthetic `200 OK` Clearcut JSON stub (`{"nextRequestWaitMillis":"-1"}`, 0 bytes leaked) while keeping `sendBeacon` to `play.google.com/log` blocked; allowed `signaler-pa.clients6.google.com` in `sendBeacon` on Google Vault origins only; added domain-scoped ABP exceptions (`@@||clients4.google.com^$domain=mail.google.com|chat.google.com`, `@@||peoplestack-pa.{clients6,googleapis}.com^$domain=mail.google.com|chat.google.com`).

@@ -32,12 +32,14 @@
       "matches": ["http://*/*", "https://*/*"],
       "js": ["bridge.js"],
       "run_at": "document_start",
+      "all_frames": true,
       "world": "ISOLATED"
     },
     {
       "matches": ["http://*/*", "https://*/*"],
       "js": ["nulkast-shield.user.js"],
       "run_at": "document_start",
+      "all_frames": true,
       "world": "MAIN"
     }
   ]
